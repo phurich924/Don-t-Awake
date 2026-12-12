@@ -35,6 +35,7 @@ public class IntroLoreManager : MonoBehaviour
     private TMP_Text speakerText;
     private TMP_Text bodyText;
     private TMP_Text continueArrowText;
+    private bool sequenceStarted = false;
 
     private struct DialogueLine
     {
@@ -59,7 +60,6 @@ public class IntroLoreManager : MonoBehaviour
             if (anomaly != null) anomalyObject = anomaly.gameObject;
         }
 
-        // Keep Anomaly disabled during phone call AND during Task 01
         if (anomalyObject != null)
         {
             anomalyObject.SetActive(false);
@@ -82,7 +82,34 @@ public class IntroLoreManager : MonoBehaviour
         anomalyPixelClip = CreateBitCrushedBlip(92f, 0.065f, 0.40f, 34, true);
 
         BuildFnafStyleDialogueUI();
-        StartCoroutine(PlayIntroSequence());
+
+        if (!sequenceStarted && (MainMenuManager.Instance == null || !MainMenuManager.Instance.IsInMainMenu))
+        {
+            sequenceStarted = true;
+            StartCoroutine(PlayIntroSequence());
+        }
+    }
+
+    void OnEnable()
+    {
+        if (!sequenceStarted && !IsCallFinished && voiceSource != null)
+        {
+            if (MainMenuManager.Instance == null || !MainMenuManager.Instance.IsInMainMenu)
+            {
+                sequenceStarted = true;
+                StartCoroutine(PlayIntroSequence());
+            }
+        }
+    }
+
+    public void SkipIntroForLoadedSave()
+    {
+        StopAllCoroutines();
+        sequenceStarted = true;
+        IsCallFinished = true;
+        if (phoneLineSource != null) phoneLineSource.Stop();
+        if (incomingCallPromptUI != null) incomingCallPromptUI.SetActive(false);
+        if (dialogueRoot != null) dialogueRoot.SetActive(false);
     }
 
     IEnumerator PlayIntroSequence()
@@ -224,7 +251,6 @@ public class IntroLoreManager : MonoBehaviour
 
         IsCallFinished = true;
 
-        // Start Task 01 (Anomaly remains disabled until Task 01 finishes)
         if (GameTaskManager.Instance != null)
         {
             GameTaskManager.Instance.BeginTasks();
@@ -233,6 +259,8 @@ public class IntroLoreManager : MonoBehaviour
 
     void BuildFnafStyleDialogueUI()
     {
+        if (incomingCallPromptUI != null) return;
+
         Canvas canvas = FindFirstObjectByType<Canvas>();
         if (canvas == null)
         {

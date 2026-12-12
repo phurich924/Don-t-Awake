@@ -79,6 +79,9 @@ public class TaskInteractable : MonoBehaviour
             if (itemPromptUI != null)
                 Destroy(itemPromptUI);
 
+            if (PauseMenuManager.Instance != null)
+                PauseMenuManager.Instance.AddItemToInventory(gameObject.name);
+
             GameTaskManager.Instance.CompleteCurrentTask();
             gameObject.SetActive(false);
         }

@@ -2677,6 +2677,37 @@ MeshFilter:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 487825964}
   m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+--- !u!1 &504371658
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 504371659}
+  m_Layer: 0
+  m_Name: ChapterCamAnchor
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &504371659
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 504371658}
+  serializedVersion: 2
+  m_LocalRotation: {x: -0, y: 0.9999842, z: -0, w: -0.005624062}
+  m_LocalPosition: {x: 3.93, y: 0.49, z: 2.26}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 180.644, z: 0}
 --- !u!1 &602632887
 GameObject:
   m_ObjectHideFlags: 0
@@ -3624,8 +3655,11 @@ GameObject:
   m_Component:
   - component: {fileID: 745515412}
   - component: {fileID: 745515411}
-  - component: {fileID: 745515413}
   - component: {fileID: 745515414}
+  - component: {fileID: 745515415}
+  - component: {fileID: 745515416}
+  - component: {fileID: 745515417}
+  - component: {fileID: 745515418}
   m_Layer: 0
   m_Name: GameManager
   m_TagString: Untagged
@@ -3666,23 +3700,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &745515413
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 745515410}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: ff56f063a00765b43a58207111e09bd5, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::IntroLoreManager
-  anomalyObject: {fileID: 672053904}
-  phoneVibrationClip: {fileID: 8300000, guid: 85ad0af61c7ce9f4ea0c56f4bb4313ec, type: 3}
-  answerPhoneKey: 101
-  charDelay: 0.045
-  linePause: 1.6
 --- !u!114 &745515414
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -3712,6 +3729,69 @@ MonoBehaviour:
     for me.
   charDelay: 0.038
   lineDisplayTime: 2.2
+--- !u!114 &745515415
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 745515410}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 00808192a103ea946870b25b8952d4dc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PauseMenuManager
+  pauseKey: 27
+--- !u!114 &745515416
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 745515410}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f24d8b79a21e0744db7712e1713d4888, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MainMenuManager
+  gameMainTitle: DON'T
+  gameSubTitle: AWAKE
+  chapterTitle: NIGHT 1
+  chapterSubtitle: '''HOME ALONE'''
+  chapterDescription: Mom is stuck on the night shift until 6:00 AM. Keep the doors
+    shut, finish your tasks, and survive whatever is lurking in the dark.
+  titleCameraView: {fileID: 1986202968}
+  chapterCameraView: {fileID: 504371659}
+  cameraPanSpeed: 3
+--- !u!114 &745515417
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 745515410}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 19fc2f92cc6184e4b8c8134ded9075a0, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::GameSaveManager
+--- !u!114 &745515418
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 745515410}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ff56f063a00765b43a58207111e09bd5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::IntroLoreManager
+  anomalyObject: {fileID: 672053904}
+  phoneVibrationClip: {fileID: 8300000, guid: 85ad0af61c7ce9f4ea0c56f4bb4313ec, type: 3}
+  answerPhoneKey: 101
+  charDelay: 0.042
+  linePause: 1.55
 --- !u!1 &759024975
 GameObject:
   m_ObjectHideFlags: 0
@@ -6304,6 +6384,10 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 0}
     m_Modifications:
+    - target: {fileID: 2128316331266177471, guid: 3a7f1bc4c71d5ff4eb34f503135682f4, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 10.51
+      objectReference: {fileID: 0}
     - target: {fileID: 3873107534225824675, guid: 3a7f1bc4c71d5ff4eb34f503135682f4, type: 3}
       propertyPath: m_Name
       value: PlaceHolderwardrobe
@@ -6349,15 +6433,34 @@ PrefabInstance:
       value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7231183221208613755, guid: 3a7f1bc4c71d5ff4eb34f503135682f4, type: 3}
+      propertyPath: exitSpot
+      value: 
+      objectReference: {fileID: 455610289}
+    - target: {fileID: 7231183221208613755, guid: 3a7f1bc4c71d5ff4eb34f503135682f4, type: 3}
+      propertyPath: hideSpot
+      value: 
+      objectReference: {fileID: 1331392405}
+    - target: {fileID: 7231183221208613755, guid: 3a7f1bc4c71d5ff4eb34f503135682f4, type: 3}
       propertyPath: promptUI
       value: 
       objectReference: {fileID: 2050990590}
+    - target: {fileID: 7231183221208613755, guid: 3a7f1bc4c71d5ff4eb34f503135682f4, type: 3}
+      propertyPath: interactPromptText
+      value: 
+      objectReference: {fileID: 22115393}
     - target: {fileID: 7231183221208613755, guid: 3a7f1bc4c71d5ff4eb34f503135682f4, type: 3}
       propertyPath: promptWorldOffset.y
       value: 1.5
       objectReference: {fileID: 0}
     m_RemovedComponents:
-    - {fileID: 7231183221208613755, guid: 3a7f1bc4c71d5ff4eb34f503135682f4, type: 3}
+    - {fileID: 5752052134288519250, guid: 3a7f1bc4c71d5ff4eb34f503135682f4, type: 3}
+    - {fileID: 2610049897259655530, guid: 3a7f1bc4c71d5ff4eb34f503135682f4, type: 3}
+    - {fileID: 6723019250388979980, guid: 3a7f1bc4c71d5ff4eb34f503135682f4, type: 3}
+    - {fileID: 2447451098292945817, guid: 3a7f1bc4c71d5ff4eb34f503135682f4, type: 3}
+    - {fileID: 5693482920404611551, guid: 3a7f1bc4c71d5ff4eb34f503135682f4, type: 3}
+    - {fileID: 6342246903801148239, guid: 3a7f1bc4c71d5ff4eb34f503135682f4, type: 3}
+    - {fileID: 4924297133109265444, guid: 3a7f1bc4c71d5ff4eb34f503135682f4, type: 3}
+    - {fileID: 3310608867717435159, guid: 3a7f1bc4c71d5ff4eb34f503135682f4, type: 3}
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
     m_AddedComponents:
@@ -7089,11 +7192,6 @@ Transform:
   - {fileID: 1492637771}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!4 &1416321028 stripped
-Transform:
-  m_CorrespondingSourceObject: {fileID: 6440591548839107655, guid: 3a7f1bc4c71d5ff4eb34f503135682f4, type: 3}
-  m_PrefabInstance: {fileID: 1329822869}
-  m_PrefabAsset: {fileID: 0}
 --- !u!1 &1416571954 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 3873107534225824675, guid: 3a7f1bc4c71d5ff4eb34f503135682f4, type: 3}
@@ -7111,22 +7209,18 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 972796ed2eb076c46a8783225c1793eb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::ClosetHiding
-  insidePoint: {fileID: 1331392405}
-  exitPoint: {fileID: 455610289}
-  hideCameraPoint: {fileID: 1416321028}
-  interactKey: 101
-  interactRange: 5
+  hideSpot: {fileID: 1331392405}
+  exitSpot: {fileID: 455610289}
+  eyeHeightFromFloor: 1.45
+  forwardDoorOffset: 0.15
+  exitDistanceFromFront: 1.4
   lookSensitivity: 2
-  maxYawAngle: 55
-  maxPitchAngle: 35
-  insideFOV: 52
-  transitionSpeed: 12
-  promptUI: {fileID: 2050990590}
-  promptCanvasGroup: {fileID: 0}
-  useScreenCenterPrompt: 1
-  screenOffset: {x: 0, y: -80}
-  promptWorldOffset: {x: 0, y: 1.5, z: 0}
-  promptPopSpeed: 14
+  maxHorizontalAngle: 55
+  maxVerticalAngle: 40
+  interactKey: 101
+  closetFlashlightKey: 102
+  interactRange: 5
+  interactPromptText: {fileID: 22115393}
 --- !u!1 &1418286276
 GameObject:
   m_ObjectHideFlags: 0
@@ -10095,6 +10189,37 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1977555315}
   m_CullTransparentMesh: 1
+--- !u!1 &1986202967
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1986202968}
+  m_Layer: 0
+  m_Name: TitleCamAnchor
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &1986202968
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1986202967}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 21.8, y: 6.26, z: -8.34}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &2018223582
 GameObject:
   m_ObjectHideFlags: 0
@@ -10486,3 +10611,5 @@ SceneRoots:
   - {fileID: 402825299}
   - {fileID: 148055793}
   - {fileID: 397852587}
+  - {fileID: 1986202968}
+  - {fileID: 504371659}

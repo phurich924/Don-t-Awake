@@ -79,6 +79,12 @@ public class GameTaskManager : MonoBehaviour
             anomalyObject.SetActive(false);
         }
 
+        if (firstSightingSpawnPoint == null)
+        {
+            GameObject spot = GameObject.Find("FirstSightingSpot");
+            if (spot != null) firstSightingSpawnPoint = spot.transform;
+        }
+
         GameObject playerObj = GameObject.FindGameObjectWithTag("Player");
         if (playerObj != null)
         {
@@ -115,6 +121,11 @@ public class GameTaskManager : MonoBehaviour
         StartCoroutine(StartFirstTaskDelayed());
     }
 
+    public void BeginFirstTaskAfterCall()
+    {
+        BeginTasks();
+    }
+
     IEnumerator StartFirstTaskDelayed()
     {
         yield return new WaitForSeconds(0.5f);
@@ -123,6 +134,13 @@ public class GameTaskManager : MonoBehaviour
 
     void Update()
     {
+        if (MainMenuManager.Instance != null && MainMenuManager.Instance.IsInMainMenu)
+        {
+            if (objectivePanel != null && objectivePanel.activeSelf)
+                objectivePanel.SetActive(false);
+            return;
+        }
+
         if (CurrentTaskIndex == 1 && IsPlayerInAnyCloset())
         {
             CompleteCurrentTask();
@@ -132,7 +150,7 @@ public class GameTaskManager : MonoBehaviour
     public void StartTask(int index)
     {
         CurrentTaskIndex = index;
-        objectivePanel.SetActive(true);
+        if (objectivePanel != null) objectivePanel.SetActive(true);
 
         switch (index)
         {
@@ -155,18 +173,27 @@ public class GameTaskManager : MonoBehaviour
             default:
                 objectiveText.text = "OBJECTIVE: " + allDoneTitle;
                 objectiveText.color = new Color(0.45f, 1f, 0.55f);
+                if (NightClockManager.Instance != null)
+                {
+                    NightClockManager.Instance.StartSurvivalFrom1AM();
+                }
                 break;
         }
     }
 
     public void CompleteCurrentTask()
     {
-        voiceSource.pitch = 1.1f;
-        voiceSource.PlayOneShot(taskCompleteClip);
+        if (voiceSource != null && taskCompleteClip != null)
+        {
+            voiceSource.pitch = 1.1f;
+            voiceSource.PlayOneShot(taskCompleteClip);
+        }
 
         if (CurrentTaskIndex == 0)
         {
             StartCoroutine(FirstSightingApparitionSequence());
+            if (GameSaveManager.Instance != null)
+                GameSaveManager.Instance.TriggerAutosave();
             return;
         }
 
@@ -176,23 +203,25 @@ public class GameTaskManager : MonoBehaviour
         }
 
         StartTask(CurrentTaskIndex + 1);
+
+        if (GameSaveManager.Instance != null)
+        {
+            GameSaveManager.Instance.TriggerAutosave();
+        }
     }
 
     IEnumerator FirstSightingApparitionSequence()
     {
         CurrentTaskIndex = 1;
-        // Keep Task 01 text up briefly until the player actually turns around and sees the Anomaly
-        objectivePanel.SetActive(true);
+        if (objectivePanel != null) objectivePanel.SetActive(true);
 
         if (anomalyObject != null && playerTransform != null)
         {
-            // Capture the direction the player is facing at the moment they grab the water bottle
             Vector3 initialForward = playerCamera != null ? playerCamera.transform.forward : playerTransform.forward;
             initialForward.y = 0f;
             if (initialForward.sqrMagnitude < 0.001f) initialForward = Vector3.forward;
             initialForward.Normalize();
 
-            // Place Anomaly at FirstSightingSpot, or 4.5m behind the player
             if (firstSightingSpawnPoint != null)
             {
                 anomalyObject.transform.position = firstSightingSpawnPoint.position;
@@ -204,7 +233,6 @@ public class GameTaskManager : MonoBehaviour
                 anomalyObject.transform.position = behindPos;
             }
 
-            // Face toward the player
             Vector3 lookAtPlayer = playerTransform.position - anomalyObject.transform.position;
             lookAtPlayer.y = 0f;
             if (lookAtPlayer.sqrMagnitude > 0.001f)
@@ -215,7 +243,6 @@ public class GameTaskManager : MonoBehaviour
             if (anomalyAI != null) anomalyAI.enabled = false;
             anomalyObject.SetActive(true);
 
-            // Wait until the player physically turns around AND looks directly at Anomaly
             while (true)
             {
                 Vector3 currentForward = playerCamera != null ? playerCamera.transform.forward : playerTransform.forward;
@@ -232,23 +259,19 @@ public class GameTaskManager : MonoBehaviour
                 yield return null;
             }
 
-            // Player turned around and spotted it -> play horror sting and hold for 1.1s so they see it clearly
             voiceSource.pitch = 0.82f;
             voiceSource.PlayOneShot(sightingStingClip);
 
             yield return new WaitForSeconds(vanishDelayAfterSpotted);
 
-            // Vanish!
             anomalyObject.SetActive(false);
         }
 
-        // Brief stunned pause after it disappears, then update objective to "Hide" and play Line 02
         yield return new WaitForSeconds(0.4f);
 
         objectiveText.text = "TASK 02: " + task02Title;
         ShowKidThought(line02);
 
-        // Safety timer: re-enable Anomaly for real once player hides or after maxWaitBeforeRealHunt
         yield return new WaitForSeconds(maxWaitBeforeRealHunt);
         if (!realHuntStarted)
         {
@@ -268,6 +291,22 @@ public class GameTaskManager : MonoBehaviour
         }
     }
 
+    public void LoadSavedTaskState(int savedIndex, bool wasAnomalyActive, Vector3 savedAnomalyPos)
+    {
+        StopAllCoroutines();
+        tasksStarted = true;
+        realHuntStarted = savedIndex >= 2 || wasAnomalyActive;
+
+        if (anomalyObject != null)
+        {
+            anomalyObject.transform.position = savedAnomalyPos;
+            anomalyObject.SetActive(wasAnomalyActive);
+            if (anomalyAI != null) anomalyAI.enabled = wasAnomalyActive;
+        }
+
+        StartTask(savedIndex);
+    }
+
     bool IsPlayerLookingAtAnomaly()
     {
         if (anomalyObject == null || playerCamera == null) return true;
@@ -275,7 +314,6 @@ public class GameTaskManager : MonoBehaviour
         Vector3 targetPoint = anomalyObject.transform.position + Vector3.up * 1.1f;
         Vector3 viewportPos = playerCamera.WorldToViewportPoint(targetPoint);
 
-        // Must be in front of camera and centered in view (not just barely touching screen edge)
         bool onScreen = viewportPos.z > 0.5f &&
                         viewportPos.x >= 0.25f && viewportPos.x <= 0.75f &&
                         viewportPos.y >= 0.15f && viewportPos.y <= 0.85f;

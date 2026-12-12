@@ -1,246 +1,494 @@
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UI;
+using TMPro;
 
 public class ClosetHiding : MonoBehaviour
 {
-    [Header("Closet Points")]
-    public Transform insidePoint;          // จุดยืน/จุดอ้างอิงในตู้
-    public Transform exitPoint;            // จุดออกด้านหน้าตู้
-    public Transform hideCameraPoint;      // จุดกล้อง First-Person ในตู้ (ลูกของ insidePoint)
+    public bool IsPlayerInside { get; private set; } = false;
+
+    [Header("Hide & Exit Positions")]
+    public Transform hideSpot;
+    public Transform exitSpot;
+
+    [Header("First-Person Closet Camera Tuning")]
+    public float eyeHeightFromFloor = 1.45f;
+    public float forwardDoorOffset = 0.25f;
+    public float exitDistanceFromFront = 1.6f;
+
+    [Header("Look-Around Settings")]
+    public float lookSensitivity = 2.2f;
+    public float maxHorizontalAngle = 60f;
+    public float maxVerticalAngle = 40f;
+
+    [Header("Interaction & Flashlight Settings")]
     public KeyCode interactKey = KeyCode.E;
+    public KeyCode closetFlashlightKey = KeyCode.F;
+    public float interactRange = 4.0f;
 
-    [Header("Interaction & Inside Look")]
-    public float interactRange = 5.0f;
-    public float lookSensitivity = 2.0f;
-    public float maxYawAngle = 55f;        // หันซ้าย-ขวาได้สูงสุดกี่องศาจากแนวหน้าตู้
-    public float maxPitchAngle = 35f;      // ก้ม-เงยได้สูงสุดกี่องศา
-    public float insideFOV = 52f;          // ซูมเข้าแบบ First-Person ตอนอยู่ในตู้
-    public float transitionSpeed = 12f;
+    [Header("Optional Prompt UI")]
+    public TMP_Text interactPromptText;
 
-    [Header("Dynamic UI Prompt [E]")]
-    public RectTransform promptUI;         // ลาก UI Image/Panel ปุ่ม E มาใส่
-    public CanvasGroup promptCanvasGroup;  // ใส่ CanvasGroup ที่ปุ่ม E (ถ้าไม่มีสคริปต์จะเติมให้)
-    public bool useScreenCenterPrompt = true;
-    public Vector2 screenOffset = new Vector2(0f, -80f);
-    public Vector3 promptWorldOffset = new Vector3(0f, 1.5f, 0f);
-    public float promptPopSpeed = 14f;
-
-    private bool isPlayerInside = false;
-    public bool IsPlayerInside => isPlayerInside;
-
-    private bool canInteractNow = false;
+    private Transform playerTransform;
+    private Camera mainPlayerCamera;
+    private Camera closetFirstPersonCam;
 
     private PlayerController playerController;
     private CharacterController characterController;
-    private Transform playerTransform;
-    private Camera mainCam;
-    private Transform mainCamTransform;
+    private MonoBehaviour flashlightController;
 
-    private Transform originalCamParent;
-    private Vector3 originalCamLocalPos;
-    private Quaternion originalCamLocalRot;
-    private float originalCamFOV;
+    private readonly List<Light> flashlightLights = new List<Light>();
+    private readonly List<GameObject> flashlightLightObjects = new List<GameObject>();
+    private Transform primaryLightTransform;
+    private Transform savedLightParent;
+    private Vector3 savedLightLocalPos;
+    private Quaternion savedLightLocalRot;
+    private bool manualClosetLightOn = false;
 
-    private float insideYaw = 0f;
-    private float insidePitch = 0f;
-    private float currentPromptScale = 0f;
+    private Collider[] playerColliders;
+    private Collider[] closetColliders;
+
+    private readonly List<Renderer> hiddenPlayerRenderers = new List<Renderer>();
+    private Vector3 savedOutsidePos;
+    private Quaternion savedOutsideRot;
+    private Vector3 cachedExitPos;
+    private Quaternion cachedExitRot;
+
+    private GameObject dedicatedPromptBox;
+    private TMP_Text dedicatedPromptLabel;
+
+    private float baseYaw;
+    private float currentYawOffset;
+    private float currentPitch;
+    private bool playerInRange = false;
+    private int lastToggleFrame = -10;
 
     void Start()
     {
-        GameObject playerObj = GameObject.FindGameObjectWithTag("Player");
-        if (playerObj != null)
+        PlayerController pc = FindFirstObjectByType<PlayerController>();
+        if (pc != null)
         {
-            playerTransform = playerObj.transform;
-            playerController = playerObj.GetComponent<PlayerController>();
-            characterController = playerObj.GetComponent<CharacterController>();
+            playerController = pc;
+            playerTransform = pc.transform;
+            characterController = pc.GetComponent<CharacterController>();
+            playerColliders = pc.GetComponentsInChildren<Collider>(true);
+            mainPlayerCamera = pc.GetComponentInChildren<Camera>(true);
         }
-        else
+
+        if (mainPlayerCamera == null)
+            mainPlayerCamera = Camera.main;
+
+        CacheFlashlightReferences();
+
+        closetColliders = GetComponentsInChildren<Collider>(true);
+
+        if (hideSpot == null)
         {
-            playerController = FindFirstObjectByType<PlayerController>();
-            if (playerController != null)
+            Transform foundIn = transform.Find("InsidePoint");
+            if (foundIn != null) hideSpot = foundIn;
+        }
+        if (exitSpot == null)
+        {
+            Transform foundOut = transform.Find("ExitPoint");
+            if (foundOut != null) exitSpot = foundOut;
+        }
+
+        GameObject camObj = new GameObject(name + "_FirstPersonCam");
+        closetFirstPersonCam = camObj.AddComponent<Camera>();
+        closetFirstPersonCam.nearClipPlane = 0.03f;
+        closetFirstPersonCam.depth = 10f;
+        closetFirstPersonCam.enabled = false;
+
+        if (mainPlayerCamera != null)
+        {
+            closetFirstPersonCam.fieldOfView = mainPlayerCamera.fieldOfView;
+            closetFirstPersonCam.cullingMask = mainPlayerCamera.cullingMask;
+            closetFirstPersonCam.clearFlags = mainPlayerCamera.clearFlags;
+            closetFirstPersonCam.backgroundColor = mainPlayerCamera.backgroundColor;
+        }
+
+        BuildDedicatedPromptUI();
+    }
+
+    void CacheFlashlightReferences()
+    {
+        flashlightLights.Clear();
+        flashlightLightObjects.Clear();
+
+        MonoBehaviour[] allBehaviours = FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        foreach (MonoBehaviour mb in allBehaviours)
+        {
+            if (mb != null && mb.GetType().Name == "FlashlightController")
             {
-                playerTransform = playerController.transform;
-                characterController = playerController.GetComponent<CharacterController>();
+                flashlightController = mb;
+                foreach (Light l in mb.GetComponentsInChildren<Light>(true))
+                {
+                    if (l != null && !flashlightLights.Contains(l))
+                    {
+                        flashlightLights.Add(l);
+                        if (l.gameObject != mb.gameObject && !flashlightLightObjects.Contains(l.gameObject))
+                            flashlightLightObjects.Add(l.gameObject);
+                    }
+                }
             }
         }
 
-        mainCam = Camera.main;
-        if (mainCam != null)
+        if (playerTransform != null)
         {
-            mainCamTransform = mainCam.transform;
-            originalCamFOV = mainCam.fieldOfView;
-        }
-
-        if (promptUI != null)
-        {
-            if (!promptUI.gameObject.activeSelf)
-                promptUI.gameObject.SetActive(true);
-
-            if (promptCanvasGroup == null)
+            foreach (Light l in playerTransform.GetComponentsInChildren<Light>(true))
             {
-                promptCanvasGroup = promptUI.GetComponent<CanvasGroup>();
-                if (promptCanvasGroup == null)
-                    promptCanvasGroup = promptUI.gameObject.AddComponent<CanvasGroup>();
+                if (l != null && l.type == LightType.Spot && !flashlightLights.Contains(l))
+                {
+                    flashlightLights.Add(l);
+                    if (!flashlightLightObjects.Contains(l.gameObject))
+                        flashlightLightObjects.Add(l.gameObject);
+                }
             }
-
-            promptUI.localScale = Vector3.zero;
-            promptCanvasGroup.alpha = 0f;
-            promptCanvasGroup.blocksRaycasts = false;
-            promptCanvasGroup.interactable = false;
         }
+
+        if (flashlightLights.Count > 0)
+        {
+            primaryLightTransform = flashlightLights[0].transform;
+        }
+    }
+
+    void BuildDedicatedPromptUI()
+    {
+        Canvas canvas = FindFirstObjectByType<Canvas>();
+        if (canvas == null) return;
+
+        dedicatedPromptBox = new GameObject("ClosetPromptUI");
+        dedicatedPromptBox.transform.SetParent(canvas.transform, false);
+        RectTransform rect = dedicatedPromptBox.AddComponent<RectTransform>();
+        rect.anchorMin = new Vector2(0.36f, 0.42f);
+        rect.anchorMax = new Vector2(0.64f, 0.48f);
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+
+        Image bg = dedicatedPromptBox.AddComponent<Image>();
+        bg.color = new Color(0.02f, 0.02f, 0.02f, 0.85f);
+
+        GameObject txtObj = new GameObject("Label");
+        txtObj.transform.SetParent(dedicatedPromptBox.transform, false);
+        TextMeshProUGUI tmp = txtObj.AddComponent<TextMeshProUGUI>();
+        tmp.fontSize = 20;
+        tmp.fontStyle = FontStyles.Bold;
+        tmp.alignment = TextAlignmentOptions.Center;
+        tmp.color = Color.white;
+        RectTransform tRect = tmp.rectTransform;
+        tRect.anchorMin = Vector2.zero;
+        tRect.anchorMax = Vector2.one;
+        tRect.offsetMin = Vector2.zero;
+        tRect.offsetMax = Vector2.zero;
+
+        dedicatedPromptLabel = tmp;
+        dedicatedPromptBox.SetActive(false);
     }
 
     void Update()
     {
-        if (playerTransform == null) return;
+        if (MainMenuManager.Instance != null && MainMenuManager.Instance.IsInMainMenu)
+            return;
 
-        if (!isPlayerInside)
+        if (PauseMenuManager.Instance != null && PauseMenuManager.Instance.IsPaused)
+            return;
+
+        if (IntroLoreManager.Instance != null && !IntroLoreManager.Instance.IsCallFinished)
         {
-            Vector3 playerFlat = new Vector3(playerTransform.position.x, 0f, playerTransform.position.z);
-            Vector3 closetFlat = new Vector3(transform.position.x, 0f, transform.position.z);
-            float dist = Vector3.Distance(playerFlat, closetFlat);
-
-            canInteractNow = dist <= interactRange;
-
-            if (canInteractNow && Input.GetKeyDown(interactKey))
+            if (playerInRange)
             {
-                EnterCloset();
+                playerInRange = false;
+                SetPrompt("");
             }
+            return;
         }
-        else
+
+        if (playerTransform == null || Time.frameCount == lastToggleFrame)
+            return;
+
+        if (IsPlayerInside)
         {
-            canInteractNow = false;
-            HandleInsideLook();
+            HandleClosetMouseLook();
+
+            if (flashlightController != null && !flashlightController.enabled)
+                flashlightController.enabled = true;
+
+            if (Input.GetKeyDown(closetFlashlightKey))
+            {
+                manualClosetLightOn = !manualClosetLightOn;
+                ApplyClosetFlashlightState(manualClosetLightOn);
+            }
 
             if (Input.GetKeyDown(interactKey))
             {
+                lastToggleFrame = Time.frameCount;
                 ExitCloset();
             }
+            return;
         }
 
-        UpdateDynamicPromptUI();
+        Vector3 targetPoint = exitSpot != null ? exitSpot.position : GetWardrobeBounds().center;
+        float dist = Vector2.Distance(
+            new Vector2(playerTransform.position.x, playerTransform.position.z),
+            new Vector2(targetPoint.x, targetPoint.z)
+        );
+
+        bool nowInRange = dist <= interactRange;
+        if (nowInRange != playerInRange)
+        {
+            playerInRange = nowInRange;
+            SetPrompt(playerInRange ? "[E] Hide in Wardrobe" : "");
+        }
+
+        if (playerInRange && Input.GetKeyDown(interactKey))
+        {
+            lastToggleFrame = Time.frameCount;
+            EnterCloset();
+        }
+    }
+
+    void LateUpdate()
+    {
+        if (!IsPlayerInside || closetFirstPersonCam == null) return;
+
+        // Enforce light state & aim after other scripts run so nothing overrides it inside the closet
+        ApplyClosetFlashlightState(manualClosetLightOn);
+
+        if (primaryLightTransform != null)
+        {
+            primaryLightTransform.position = closetFirstPersonCam.transform.position
+                + closetFirstPersonCam.transform.right * 0.12f
+                - closetFirstPersonCam.transform.up * 0.12f;
+            primaryLightTransform.rotation = closetFirstPersonCam.transform.rotation;
+        }
+    }
+
+    void ApplyClosetFlashlightState(bool enabledState)
+    {
+        foreach (GameObject go in flashlightLightObjects)
+        {
+            if (go != null && go.activeSelf != enabledState)
+                go.SetActive(enabledState);
+        }
+
+        foreach (Light l in flashlightLights)
+        {
+            if (l != null)
+            {
+                if (!l.gameObject.activeSelf && enabledState)
+                    l.gameObject.SetActive(true);
+                l.enabled = enabledState;
+            }
+        }
     }
 
     void EnterCloset()
     {
-        if (insidePoint == null) return;
+        IsPlayerInside = true;
+        savedOutsidePos = playerTransform.position;
+        savedOutsideRot = playerTransform.rotation;
 
-        isPlayerInside = true;
-        insideYaw = 0f;
-        insidePitch = 0f;
+        if (flashlightLights.Count == 0)
+            CacheFlashlightReferences();
 
-        if (characterController != null)
-            characterController.enabled = false;
-
-        if (playerController != null)
-            playerController.enabled = false;
-
-        playerTransform.position = insidePoint.position;
-        playerTransform.rotation = insidePoint.rotation;
-
-        if (mainCamTransform != null)
+        // Check if any flashlight light is currently active
+        manualClosetLightOn = false;
+        foreach (Light l in flashlightLights)
         {
-            originalCamParent = mainCamTransform.parent;
-            originalCamLocalPos = mainCamTransform.localPosition;
-            originalCamLocalRot = mainCamTransform.localRotation;
-            originalCamFOV = mainCam.fieldOfView;
-
-            Transform targetCamHolder = hideCameraPoint != null ? hideCameraPoint : insidePoint;
-            mainCamTransform.SetParent(targetCamHolder);
-            mainCamTransform.localPosition = Vector3.zero;
-            mainCamTransform.localRotation = Quaternion.identity;
+            if (l != null && l.enabled && l.gameObject.activeInHierarchy)
+            {
+                manualClosetLightOn = true;
+                break;
+            }
         }
-    }
 
-    void HandleInsideLook()
-    {
-        if (mainCamTransform == null) return;
+        Bounds bounds = GetWardrobeBounds();
+        float floorY = bounds.min.y;
 
-        float mouseX = Input.GetAxis("Mouse X") * lookSensitivity;
-        float mouseY = Input.GetAxis("Mouse Y") * lookSensitivity;
-
-        insideYaw += mouseX;
-        insidePitch -= mouseY;
-
-        insideYaw = Mathf.Clamp(insideYaw, -maxYawAngle, maxYawAngle);
-        insidePitch = Mathf.Clamp(insidePitch, -maxPitchAngle, maxPitchAngle);
-
-        Quaternion targetRot = Quaternion.Euler(insidePitch, insideYaw, 0f);
-        mainCamTransform.localRotation = Quaternion.Slerp(mainCamTransform.localRotation, targetRot, Time.deltaTime * transitionSpeed);
-
-        if (mainCam != null)
+        Vector3 outwardDir;
+        if (exitSpot != null && hideSpot != null)
         {
-            mainCam.fieldOfView = Mathf.Lerp(mainCam.fieldOfView, insideFOV, Time.deltaTime * transitionSpeed);
+            outwardDir = exitSpot.position - hideSpot.position;
+            outwardDir.y = 0f;
+            outwardDir = outwardDir.sqrMagnitude > 0.001f ? outwardDir.normalized : transform.forward;
         }
+        else if (exitSpot != null)
+        {
+            outwardDir = exitSpot.position - bounds.center;
+            outwardDir.y = 0f;
+            outwardDir = outwardDir.sqrMagnitude > 0.001f ? outwardDir.normalized : transform.forward;
+        }
+        else
+        {
+            Vector3 toPlayer = playerTransform.position - bounds.center;
+            toPlayer.y = 0f;
+            outwardDir = toPlayer.sqrMagnitude > 0.001f ? toPlayer.normalized : transform.forward;
+        }
+
+        if (exitSpot != null)
+        {
+            cachedExitPos = exitSpot.position;
+            cachedExitRot = Quaternion.LookRotation(outwardDir);
+        }
+        else
+        {
+            cachedExitPos = savedOutsidePos;
+            cachedExitRot = savedOutsideRot;
+        }
+
+        SetWardrobeCollisionIgnored(true);
+
+        if (playerController != null) playerController.enabled = false;
+        if (characterController != null) characterController.enabled = false;
+
+        Vector3 insidePos = hideSpot != null
+            ? hideSpot.position
+            : new Vector3(bounds.center.x, floorY, bounds.center.z);
+
+        playerTransform.position = insidePos;
+        playerTransform.rotation = Quaternion.LookRotation(outwardDir);
+
+        SetPlayerRenderersVisible(false);
+
+        Vector3 camBase = hideSpot != null
+            ? new Vector3(hideSpot.position.x, floorY + eyeHeightFromFloor, hideSpot.position.z)
+            : new Vector3(bounds.center.x, floorY + eyeHeightFromFloor, bounds.center.z);
+
+        closetFirstPersonCam.transform.position = camBase + outwardDir * forwardDoorOffset;
+        closetFirstPersonCam.transform.rotation = Quaternion.LookRotation(outwardDir);
+
+        baseYaw = closetFirstPersonCam.transform.eulerAngles.y;
+        currentYawOffset = 0f;
+        currentPitch = 0f;
+
+        if (primaryLightTransform != null)
+        {
+            savedLightParent = primaryLightTransform.parent;
+            savedLightLocalPos = primaryLightTransform.localPosition;
+            savedLightLocalRot = primaryLightTransform.localRotation;
+        }
+
+        if (mainPlayerCamera != null) mainPlayerCamera.enabled = false;
+        closetFirstPersonCam.enabled = true;
+
+        ApplyClosetFlashlightState(manualClosetLightOn);
+
+        Cursor.lockState = CursorLockMode.Locked;
+        Cursor.visible = false;
+        SetPrompt("[E] Exit Wardrobe  |  [F] Flashlight");
     }
 
     void ExitCloset()
     {
-        isPlayerInside = false;
+        IsPlayerInside = false;
 
-        if (mainCam != null)
+        if (primaryLightTransform != null && savedLightParent != null)
         {
-            mainCam.fieldOfView = originalCamFOV;
+            primaryLightTransform.SetParent(savedLightParent, false);
+            primaryLightTransform.localPosition = savedLightLocalPos;
+            primaryLightTransform.localRotation = savedLightLocalRot;
         }
 
-        if (mainCamTransform != null && originalCamParent != null)
-        {
-            mainCamTransform.SetParent(originalCamParent);
-            mainCamTransform.localPosition = originalCamLocalPos;
-            mainCamTransform.localRotation = originalCamLocalRot;
-        }
+        if (closetFirstPersonCam != null) closetFirstPersonCam.enabled = false;
+        SetPlayerRenderersVisible(true);
 
-        if (exitPoint != null)
-        {
-            playerTransform.position = exitPoint.position;
-            playerTransform.rotation = exitPoint.rotation;
-        }
+        playerTransform.position = cachedExitPos;
+        playerTransform.rotation = cachedExitRot;
 
-        if (characterController != null)
-            characterController.enabled = true;
+        SetWardrobeCollisionIgnored(false);
 
-        if (playerController != null)
-            playerController.enabled = true;
+        if (characterController != null) characterController.enabled = true;
+        if (playerController != null) playerController.enabled = true;
+
+        if (mainPlayerCamera != null) mainPlayerCamera.enabled = true;
+
+        Cursor.lockState = CursorLockMode.Locked;
+        Cursor.visible = false;
+        SetPrompt("");
     }
 
-    void UpdateDynamicPromptUI()
+    void HandleClosetMouseLook()
     {
-        if (promptUI == null) return;
+        float mouseX = Input.GetAxisRaw("Mouse X");
+        float mouseY = Input.GetAxisRaw("Mouse Y");
 
-        bool showPrompt = canInteractNow && !isPlayerInside;
-
-        float targetScale = showPrompt ? 1f : 0f;
-        float pulse = showPrompt ? 1f + Mathf.Sin(Time.time * 6f) * 0.06f : 0f;
-
-        currentPromptScale = Mathf.Lerp(currentPromptScale, targetScale, Time.deltaTime * promptPopSpeed);
-        promptUI.localScale = Vector3.one * (currentPromptScale * pulse);
-
-        if (promptCanvasGroup != null)
+        if (Mathf.Approximately(mouseX, 0f) && Mathf.Approximately(mouseY, 0f) && UnityEngine.InputSystem.Mouse.current != null)
         {
-            float targetAlpha = showPrompt ? 1f : 0f;
-            promptCanvasGroup.alpha = Mathf.Lerp(promptCanvasGroup.alpha, targetAlpha, Time.deltaTime * promptPopSpeed);
+            Vector2 delta = UnityEngine.InputSystem.Mouse.current.delta.ReadValue();
+            mouseX = delta.x * 0.08f;
+            mouseY = delta.y * 0.08f;
         }
 
-        if (showPrompt || currentPromptScale > 0.01f)
-        {
-            if (useScreenCenterPrompt)
-            {
-                Vector3 centerPos = new Vector3(Screen.width * 0.5f, Screen.height * 0.5f, 0f) + (Vector3)screenOffset;
-                promptUI.position = Vector3.Lerp(promptUI.position, centerPos, Time.deltaTime * 20f);
-            }
-            else if (mainCam != null)
-            {
-                Vector3 worldTarget = transform.position + promptWorldOffset;
-                Vector3 screenPos = mainCam.WorldToScreenPoint(worldTarget);
+        currentYawOffset = Mathf.Clamp(currentYawOffset + mouseX * lookSensitivity, -maxHorizontalAngle, maxHorizontalAngle);
+        currentPitch = Mathf.Clamp(currentPitch - mouseY * lookSensitivity, -maxVerticalAngle, maxVerticalAngle);
 
-                if (screenPos.z > 0f)
+        closetFirstPersonCam.transform.rotation = Quaternion.Euler(currentPitch, baseYaw + currentYawOffset, 0f);
+    }
+
+    Bounds GetWardrobeBounds()
+    {
+        Renderer[] rends = GetComponentsInChildren<Renderer>(true);
+        if (rends.Length > 0)
+        {
+            Bounds b = rends[0].bounds;
+            for (int i = 1; i < rends.Length; i++)
+            {
+                if (rends[i] != null) b.Encapsulate(rends[i].bounds);
+            }
+            return b;
+        }
+
+        return new Bounds(transform.position + Vector3.up, Vector3.one * 1.5f);
+    }
+
+    void SetWardrobeCollisionIgnored(bool ignore)
+    {
+        if (playerColliders == null || closetColliders == null) return;
+
+        foreach (Collider pCol in playerColliders)
+        {
+            if (pCol == null) continue;
+            foreach (Collider cCol in closetColliders)
+            {
+                if (cCol == null) continue;
+                Physics.IgnoreCollision(pCol, cCol, ignore);
+            }
+        }
+    }
+
+    void SetPlayerRenderersVisible(bool visible)
+    {
+        if (!visible)
+        {
+            hiddenPlayerRenderers.Clear();
+            Renderer[] allRends = playerTransform.GetComponentsInChildren<Renderer>(true);
+            foreach (Renderer r in allRends)
+            {
+                if (r != null && r.enabled)
                 {
-                    promptUI.position = Vector3.Lerp(promptUI.position, screenPos, Time.deltaTime * 20f);
-                }
-                else if (promptCanvasGroup != null)
-                {
-                    promptCanvasGroup.alpha = 0f;
+                    r.enabled = false;
+                    hiddenPlayerRenderers.Add(r);
                 }
             }
+        }
+        else
+        {
+            foreach (Renderer r in hiddenPlayerRenderers)
+            {
+                if (r != null) r.enabled = true;
+            }
+            hiddenPlayerRenderers.Clear();
+        }
+    }
+
+    void SetPrompt(string text)
+    {
+        bool show = !string.IsNullOrEmpty(text);
+
+        if (dedicatedPromptBox != null)
+        {
+            dedicatedPromptBox.SetActive(show);
+            if (dedicatedPromptLabel != null) dedicatedPromptLabel.text = text;
         }
     }
 }
