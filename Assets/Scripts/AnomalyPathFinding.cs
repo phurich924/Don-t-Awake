@@ -13,8 +13,19 @@ public class AnomalyPathFinding : MonoBehaviour
     public float detectionRange = 9.0f;
     public float catchRange = 1.4f;
     public float turnSpeed = 9f;
-    public float obstacleCheckDistance = 1.6f;
+    public float obstacleCheckDistance = 1.5f;
     public float obstacleCheckRadius = 0.25f;
+
+    [Header("Door Interaction")]
+    public float doorDetectRange = 2.2f;
+    public float doorOpenWaitTime = 0.65f;
+    public float doorCloseDistance = 1.35f;
+
+    [Header("3D Spatial Footstep Audio")]
+    public AudioClip footstepClip;          // Drag your Anomaly footstep sound here
+    public float maxHearingDistance = 18f;  // How far away the player can hear footsteps
+    public float patrolStepPitch = 0.95f;
+    public float chaseStepPitch = 1.35f;
 
     [Header("Layers")]
     public LayerMask wallLayers;
@@ -22,9 +33,11 @@ public class AnomalyPathFinding : MonoBehaviour
 
     private Transform playerTransform;
     private ClosetHiding[] allClosets;
+    private AudioSource footstepSource;
+    private Vector3 lastFramePosition;
 
     private int currentWaypointIndex = 0;
-    private int patrolDirection = 1; // 1 = เดินหน้า (1->5), -1 = เดินย้อนกลับ (5->1)
+    private int patrolDirection = 1;
     private float waitTimer = 0f;
     private bool hasCaughtPlayer = false;
 
@@ -33,6 +46,15 @@ public class AnomalyPathFinding : MonoBehaviour
 
     private Vector3 lockedAvoidDir = Vector3.zero;
     private float avoidLockTimer = 0f;
+
+    private class TrackedDoor
+    {
+        public DoorController door;
+        public float openTimer;
+    }
+
+    private float doorWaitTimer = 0f;
+    private List<TrackedDoor> trackedDoors = new List<TrackedDoor>();
 
     void Start()
     {
@@ -48,16 +70,50 @@ public class AnomalyPathFinding : MonoBehaviour
         }
 
         allClosets = FindObjectsByType<ClosetHiding>(FindObjectsSortMode.None);
+        lastFramePosition = transform.position;
+
+        Setup3DFootstepAudio();
+    }
+
+    void Setup3DFootstepAudio()
+    {
+        footstepSource = GetComponent<AudioSource>();
+        if (footstepSource == null)
+        {
+            footstepSource = gameObject.AddComponent<AudioSource>();
+        }
+
+        footstepSource.clip = footstepClip;
+        footstepSource.loop = true;
+        footstepSource.playOnAwake = false;
+        footstepSource.spatialBlend = 1.0f; // Full 3D directional audio (left/right/distance)
+        footstepSource.rolloffMode = AudioRolloffMode.Linear;
+        footstepSource.minDistance = 1.5f;
+        footstepSource.maxDistance = maxHearingDistance;
+        footstepSource.dopplerLevel = 0f;
     }
 
     void Update()
     {
-        if (hasCaughtPlayer || playerTransform == null) return;
+        if (hasCaughtPlayer || playerTransform == null)
+        {
+            if (footstepSource != null && footstepSource.isPlaying)
+                footstepSource.Stop();
+            return;
+        }
+
+        if (doorWaitTimer > 0f)
+        {
+            doorWaitTimer -= Time.deltaTime;
+            UpdateFootstepAudio(false, false);
+            return;
+        }
 
         bool playerHidden = IsPlayerInAnyCloset();
         float distToPlayer = Vector3.Distance(transform.position, playerTransform.position);
+        bool isChasing = !playerHidden && distToPlayer <= detectionRange && CanSeePlayer();
 
-        if (!playerHidden && distToPlayer <= detectionRange && CanSeePlayer())
+        if (isChasing)
         {
             MoveTowardWithObstacleCheck(playerTransform.position, chaseSpeed);
             RecordBreadcrumb();
@@ -75,6 +131,42 @@ public class AnomalyPathFinding : MonoBehaviour
         {
             Patrol();
         }
+
+        UpdateAndCloseExitedDoors(isChasing);
+
+        // Check actual movement speed this frame so footsteps stop when standing still
+        float movedDistance = Vector3.Distance(transform.position, lastFramePosition);
+        bool isMoving = movedDistance > 0.001f;
+        lastFramePosition = transform.position;
+
+        UpdateFootstepAudio(isMoving, isChasing);
+    }
+
+    void UpdateFootstepAudio(bool isMoving, bool isChasing)
+    {
+        if (footstepSource == null || footstepClip == null) return;
+
+        if (isMoving)
+        {
+            footstepSource.pitch = Mathf.Lerp(
+                footstepSource.pitch,
+                isChasing ? chaseStepPitch : patrolStepPitch,
+                Time.deltaTime * 8f
+            );
+            footstepSource.volume = isChasing ? 1.0f : 0.75f;
+
+            if (!footstepSource.isPlaying)
+            {
+                footstepSource.Play();
+            }
+        }
+        else
+        {
+            if (footstepSource.isPlaying)
+            {
+                footstepSource.Pause();
+            }
+        }
     }
 
     bool CanSeePlayer()
@@ -86,8 +178,12 @@ public class AnomalyPathFinding : MonoBehaviour
 
         if (Physics.Raycast(eyePos, dir.normalized, out RaycastHit hit, dir.magnitude, sightBlockers, QueryTriggerInteraction.Ignore))
         {
-            if (IsClosedDoorHit(hit))
-                return false;
+            if (((1 << hit.collider.gameObject.layer) & doorLayers) != 0)
+            {
+                DoorController door = hit.collider.GetComponentInParent<DoorController>();
+                if (door != null) return door.isOpen;
+                return !hit.collider.enabled;
+            }
 
             if (((1 << hit.collider.gameObject.layer) & wallLayers) != 0)
                 return false;
@@ -95,31 +191,57 @@ public class AnomalyPathFinding : MonoBehaviour
         return true;
     }
 
-    bool IsClosedDoorHit(RaycastHit hit)
+    void TryOpenDoorInFront(Vector3 origin, Vector3 dir)
     {
-        if (hit.collider == null) return false;
-        if (((1 << hit.collider.gameObject.layer) & doorLayers) == 0) return false;
-
-        var monoBehaviours = hit.collider.GetComponentsInParent<MonoBehaviour>();
-        foreach (var mb in monoBehaviours)
+        if (Physics.SphereCast(origin, 0.55f, dir, out RaycastHit hit, doorDetectRange, doorLayers, QueryTriggerInteraction.Ignore) ||
+            Physics.SphereCast(origin, 0.55f, transform.forward, out hit, doorDetectRange, doorLayers, QueryTriggerInteraction.Ignore))
         {
-            if (mb == null || mb == this) continue;
-            var type = mb.GetType();
-            var isOpenField = type.GetField("isOpen");
-            if (isOpenField != null && isOpenField.FieldType == typeof(bool))
+            DoorController door = hit.collider.GetComponentInParent<DoorController>();
+            if (door != null && !door.isOpen)
             {
-                bool open = (bool)isOpenField.GetValue(mb);
-                return !open;
-            }
-            var isOpenProp = type.GetProperty("IsOpen");
-            if (isOpenProp != null && isOpenProp.PropertyType == typeof(bool))
-            {
-                bool open = (bool)isOpenProp.GetValue(mb);
-                return !open;
+                door.isOpen = true;
+                doorWaitTimer = doorOpenWaitTime;
+                avoidLockTimer = 0f;
+
+                if (!trackedDoors.Exists(t => t.door == door))
+                {
+                    trackedDoors.Add(new TrackedDoor
+                    {
+                        door = door,
+                        openTimer = 0f
+                    });
+                }
             }
         }
+    }
 
-        return hit.collider.enabled;
+    void UpdateAndCloseExitedDoors(bool isChasing)
+    {
+        if (trackedDoors.Count == 0) return;
+
+        for (int i = trackedDoors.Count - 1; i >= 0; i--)
+        {
+            TrackedDoor tracked = trackedDoors[i];
+            if (tracked.door == null)
+            {
+                trackedDoors.RemoveAt(i);
+                continue;
+            }
+
+            tracked.openTimer += Time.deltaTime;
+
+            Vector3 hingePos = tracked.door.transform.position;
+            float flatDist = Vector2.Distance(
+                new Vector2(transform.position.x, transform.position.z),
+                new Vector2(hingePos.x, hingePos.z)
+            );
+
+            if (tracked.openTimer > 2.2f && !isChasing && flatDist >= doorCloseDistance)
+            {
+                tracked.door.isOpen = false;
+                trackedDoors.RemoveAt(i);
+            }
+        }
     }
 
     bool IsBlockedByWallOrClosedDoor(Vector3 origin, Vector3 dir, float distance)
@@ -129,7 +251,9 @@ public class AnomalyPathFinding : MonoBehaviour
         {
             if (((1 << hit.collider.gameObject.layer) & doorLayers) != 0)
             {
-                return IsClosedDoorHit(hit);
+                DoorController door = hit.collider.GetComponentInParent<DoorController>();
+                if (door != null) return !door.isOpen;
+                return hit.collider.enabled;
             }
             return true;
         }
@@ -142,13 +266,17 @@ public class AnomalyPathFinding : MonoBehaviour
         if (toTarget.sqrMagnitude <= 0.001f) return;
 
         Vector3 desiredDir = toTarget.normalized;
+        Vector3 castOrigin = transform.position + Vector3.up * 0.9f;
+
+        TryOpenDoorInFront(castOrigin, desiredDir);
+        if (doorWaitTimer > 0f) return;
+
         Vector3 moveDir = GetBestMoveDirection(desiredDir);
 
         Quaternion targetRot = Quaternion.LookRotation(moveDir);
         transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, Time.deltaTime * turnSpeed);
 
         Vector3 step = moveDir * speed * Time.deltaTime;
-        Vector3 castOrigin = transform.position + Vector3.up * 0.9f;
 
         if (!IsBlockedByWallOrClosedDoor(castOrigin, moveDir, step.magnitude + 0.08f))
         {
@@ -268,12 +396,10 @@ public class AnomalyPathFinding : MonoBehaviour
     {
         if (waypoints.Length <= 1) return;
 
-        // ถึงจุดสุดท้าย (เช่น จุดที่ 5) -> กลับทิศเดินย้อนลง
         if (currentWaypointIndex >= waypoints.Length - 1)
         {
             patrolDirection = -1;
         }
-        // กลับมาถึงจุดแรก (จุดที่ 1) -> กลับทิศเดินหน้าต่อ
         else if (currentWaypointIndex <= 0)
         {
             patrolDirection = 1;

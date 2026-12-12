@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.SceneManagement;
 using TMPro;
 
 public class NightClockManager : MonoBehaviour
@@ -8,92 +7,107 @@ public class NightClockManager : MonoBehaviour
 
     [Header("Clock Settings")]
     public TMP_Text clockText;
-    public int startHour = 0;          // 0 = เที่ยงคืน (12:00 AM)
-    public int endHour = 6;            // 6 = 06:00 AM (ชนะเมื่อถึงชั่วโมงนี้)
-    public float realSecondsPerHour = 25f; // กี่วินาทีจริงต่อ 1 ชั่วโมงในเกม (25s x 6 = 150s ~ 2.5 นาที)
+    public int startHour = 0;
+    public int endHour = 6;
+    [Tooltip("How many real-world seconds each in-game hour (1 AM -> 6 AM) takes.")]
+    public float realSecondsPerHour = 25f;
 
     [Header("End Game UI")]
     public GameObject winPanel;
     public GameObject gameOverPanel;
 
-    private float hourTimer = 0f;
-    private int currentHour;
-    private bool isGameEnded = false;
+    private float elapsedSurvivalTime = 0f;
+    private bool isSurvivalTimerRunning = false;
+    private bool gameEnded = false;
 
     void Awake()
     {
-        if (Instance != null && Instance != this)
-        {
-            Destroy(gameObject);
-            return;
-        }
         Instance = this;
+        Time.timeScale = 1f;
     }
 
     void Start()
     {
-        currentHour = startHour;
         if (winPanel != null) winPanel.SetActive(false);
         if (gameOverPanel != null) gameOverPanel.SetActive(false);
-        UpdateClockUI();
+
+        // Start frozen at 12:00 AM while player completes Tasks 01 - 04
+        UpdateClockDisplay(startHour);
     }
 
     void Update()
     {
-        if (isGameEnded) return;
+        if (gameEnded) return;
 
-        hourTimer += Time.deltaTime;
-        if (hourTimer >= realSecondsPerHour)
+        // Automatically start ticking from 1:00 AM once all 4 tasks are done
+        if (!isSurvivalTimerRunning)
         {
-            hourTimer -= realSecondsPerHour;
-            currentHour++;
-
-            if (currentHour >= endHour)
+            if (GameTaskManager.Instance != null && GameTaskManager.Instance.AllTasksCompleted)
             {
-                currentHour = endHour;
-                UpdateClockUI();
-                TriggerWin();
-                return;
+                StartSurvivalFrom1AM();
             }
+            return;
+        }
 
-            UpdateClockUI();
+        elapsedSurvivalTime += Time.deltaTime;
+        int hoursPassed = Mathf.FloorToInt(elapsedSurvivalTime / realSecondsPerHour);
+        int currentHour = 1 + hoursPassed;
+
+        if (currentHour >= endHour)
+        {
+            UpdateClockDisplay(endHour);
+            TriggerWin();
+        }
+        else
+        {
+            UpdateClockDisplay(currentHour);
         }
     }
 
-    void UpdateClockUI()
+    public void StartSurvivalFrom1AM()
+    {
+        if (isSurvivalTimerRunning) return;
+        isSurvivalTimerRunning = true;
+        elapsedSurvivalTime = 0f;
+        UpdateClockDisplay(1); // Immediately jump from 12:00 AM to 1:00 AM
+    }
+
+    void UpdateClockDisplay(int hour)
     {
         if (clockText == null) return;
-        string period = currentHour < 12 ? "AM" : "PM";
-        int displayHour = currentHour % 12;
-        if (displayHour == 0) displayHour = 12;
-        clockText.text = $"{displayHour:00}:00 {period}";
+
+        int displayHour = (hour == 0) ? 12 : hour;
+        clockText.text = displayHour + ":00 AM";
     }
 
     public void TriggerWin()
     {
-        if (isGameEnded) return;
-        isGameEnded = true;
-        UnlockCursor();
+        if (gameEnded) return;
+        gameEnded = true;
+
+        // Disable Anomaly so it can't kill the player after 6:00 AM
+        AnomalyPathFinding anomaly = FindFirstObjectByType<AnomalyPathFinding>();
+        if (anomaly != null) anomaly.gameObject.SetActive(false);
+
         if (winPanel != null) winPanel.SetActive(true);
+
+        UnlockCursorAndPause();
     }
 
     public void TriggerGameOver()
     {
-        if (isGameEnded) return;
-        isGameEnded = true;
-        UnlockCursor();
+        if (gameEnded) return;
+        gameEnded = true;
+
         if (gameOverPanel != null) gameOverPanel.SetActive(true);
+
+        UnlockCursorAndPause();
     }
 
-    public void RestartScene()
-    {
-        Time.timeScale = 1f;
-        SceneManager.LoadScene(SceneManager.GetActiveScene().name);
-    }
-
-    void UnlockCursor()
+    void UnlockCursorAndPause()
     {
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
+        Time.timeScale = 0f;
     }
 }
