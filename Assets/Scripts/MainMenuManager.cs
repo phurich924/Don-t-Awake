@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -26,6 +27,42 @@ public class MainMenuManager : MonoBehaviour
     public string chapterSubtitle = "'HOME ALONE'";
     [TextArea]
     public string chapterDescription = "With Mom stuck covering the night shift until 6:00 AM, the house feels completely different in the dark while you try to stay awake and survive the night.";
+
+    [Header("Menu Font & Size Customization")]
+    [Tooltip("Optional custom TMP Font Asset for main titles (leave empty to use default).")]
+    public TMP_FontAsset titleFont;
+    [Tooltip("Optional custom TMP Font Asset for buttons, descriptions & menus (leave empty to use default).")]
+    public TMP_FontAsset bodyAndButtonFont;
+
+    [Space(6)]
+    public float mainTitleFontSize = 84f;
+    public float subTitleFontSize = 44f;
+    public float playButtonFontSize = 34f;
+    public float mainMenuSecondaryButtonFontSize = 26f;
+
+    [Space(6)]
+    public float chapterHeaderFontSize = 58f;
+    public float chapterSubtitleFontSize = 32f;
+    public float chapterDescriptionFontSize = 20f;
+    public float newGameButtonFontSize = 28f;
+    public float loadGameButtonFontSize = 28f;
+    public float backToMenuButtonFontSize = 26f;
+
+    [Space(6)]
+    public float settingsSectionHeaderFontSize = 38f;
+    public float settingsRowLabelFontSize = 28f;
+    public float settingsValueFontSize = 28f;
+    public float settingsBottomButtonFontSize = 30f;
+
+    [Space(6)]
+    public float creditsHeaderFontSize = 46f;
+    public float creditsBodyFontSize = 22f;
+
+    [Header("Main Menu Music")]
+    public AudioClip mainMenuMusicClip;
+    [Range(0f, 1f)]
+    public float mainMenuMusicVolume = 0.45f;
+    public float musicFadeOutDuration = 0.8f;
 
     [Header("Credits Screen Settings")]
     public string creditsHeading = "CREDITS";
@@ -68,19 +105,46 @@ public class MainMenuManager : MonoBehaviour
     private Light menuAtmosphereLight;
     private GameObject clockTimerUI;
 
-    // Soft Mechanical UI Audio
+    // Menu Music & Soft Mechanical UI Audio
+    private AudioSource menuMusicSource;
     private AudioSource uiAudioSource;
     private AudioClip softHoverClip;
     private AudioClip softClickClip;
+    private Coroutine musicFadeRoutine;
 
-    // Menu UI Panels
+    // Menu UI Panels & Cached Text References for Live Inspector Tweaks
     private GameObject menuRoot;
     private GameObject titleScreenPanel;
     private GameObject chapterSelectPanel;
     private GameObject settingsPanel;
     private GameObject creditsPanel;
     private GameObject autosaveModalPanel;
+
+    private TMP_Text mainLogoText;
+    private TMP_Text subLogoText;
+    private TMP_Text playBtnText;
+    private TMP_Text titleLoadBtnText;
+    private TMP_Text settingsBtnText;
+    private TMP_Text creditsBtnText;
+    private TMP_Text quitBtnText;
+
+    private TMP_Text chapHeaderText;
+    private TMP_Text chapSubText;
+    private TMP_Text chapDescText;
+    private TMP_Text newGameBtnText;
+    private TMP_Text chapterLoadBtnText;
+    private TMP_Text chapterBackBtnText;
+
+    // Settings Cached Texts
+    private TMP_Text settingsAudioHeaderText;
+    private TMP_Text settingsDisplayHeaderText;
+    private readonly List<TMP_Text> settingsRowLabelTexts = new List<TMP_Text>();
+    private TMP_Text settingsBackBtnText;
+    private TMP_Text settingsResetBtnText;
+
+    private TMP_Text credHeaderText;
     private TMP_Text creditsListText;
+    private TMP_Text credFooterText;
     private TMP_Text[] loadSlotTexts = new TMP_Text[4];
 
     // Settings Controls
@@ -127,9 +191,10 @@ public class MainMenuManager : MonoBehaviour
         if (nightClockManager != null && nightClockManager.clockText != null)
             nightClockManager.clockText.gameObject.SetActive(false);
 
-        SetupSoftMenuAudio();
+        SetupMenuAudio();
         SetupLiveMenuCamera();
         BuildPoppyStyleMenuUI();
+        ApplyFontCustomization();
 
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
@@ -138,12 +203,119 @@ public class MainMenuManager : MonoBehaviour
         ShowTitleScreen();
     }
 
-    void SetupSoftMenuAudio()
+    void OnValidate()
+    {
+        if (Application.isPlaying && menuRoot != null)
+        {
+            ApplyFontCustomization();
+        }
+    }
+
+    public void ApplyFontCustomization()
+    {
+        if (menuRoot == null) return;
+
+        // Apply body/button font across all menu TMP_Text elements first
+        if (bodyAndButtonFont != null)
+        {
+            TMP_Text[] allTexts = menuRoot.GetComponentsInChildren<TMP_Text>(true);
+            foreach (TMP_Text t in allTexts)
+            {
+                if (t != null) t.font = bodyAndButtonFont;
+            }
+        }
+
+        // Apply title font to headline texts if assigned
+        TMP_FontAsset effectiveTitleFont = titleFont != null ? titleFont : bodyAndButtonFont;
+        if (effectiveTitleFont != null)
+        {
+            if (mainLogoText != null) mainLogoText.font = effectiveTitleFont;
+            if (subLogoText != null) subLogoText.font = effectiveTitleFont;
+            if (chapHeaderText != null) chapHeaderText.font = effectiveTitleFont;
+            if (chapSubText != null) chapSubText.font = effectiveTitleFont;
+            if (credHeaderText != null) credHeaderText.font = effectiveTitleFont;
+            if (settingsAudioHeaderText != null) settingsAudioHeaderText.font = effectiveTitleFont;
+            if (settingsDisplayHeaderText != null) settingsDisplayHeaderText.font = effectiveTitleFont;
+        }
+
+        // Sync text content & individual font sizes from Inspector
+        if (mainLogoText != null)
+        {
+            mainLogoText.text = gameMainTitle;
+            mainLogoText.fontSize = mainTitleFontSize;
+        }
+        if (subLogoText != null)
+        {
+            subLogoText.text = gameSubTitle;
+            subLogoText.fontSize = subTitleFontSize;
+        }
+
+        if (playBtnText != null) playBtnText.fontSize = playButtonFontSize;
+        if (titleLoadBtnText != null) titleLoadBtnText.fontSize = mainMenuSecondaryButtonFontSize;
+        if (settingsBtnText != null) settingsBtnText.fontSize = mainMenuSecondaryButtonFontSize;
+        if (creditsBtnText != null) creditsBtnText.fontSize = mainMenuSecondaryButtonFontSize;
+        if (quitBtnText != null) quitBtnText.fontSize = mainMenuSecondaryButtonFontSize;
+
+        if (chapHeaderText != null)
+        {
+            chapHeaderText.text = chapterTitle;
+            chapHeaderText.fontSize = chapterHeaderFontSize;
+        }
+        if (chapSubText != null)
+        {
+            chapSubText.text = chapterSubtitle;
+            chapSubText.fontSize = chapterSubtitleFontSize;
+        }
+        if (chapDescText != null)
+        {
+            chapDescText.text = chapterDescription;
+            chapDescText.fontSize = chapterDescriptionFontSize;
+        }
+
+        if (newGameBtnText != null) newGameBtnText.fontSize = newGameButtonFontSize;
+        if (chapterLoadBtnText != null) chapterLoadBtnText.fontSize = loadGameButtonFontSize;
+        if (chapterBackBtnText != null) chapterBackBtnText.fontSize = backToMenuButtonFontSize;
+
+        // Settings sizes
+        if (settingsAudioHeaderText != null) settingsAudioHeaderText.fontSize = settingsSectionHeaderFontSize;
+        if (settingsDisplayHeaderText != null) settingsDisplayHeaderText.fontSize = settingsSectionHeaderFontSize;
+        foreach (TMP_Text rowLbl in settingsRowLabelTexts)
+        {
+            if (rowLbl != null) rowLbl.fontSize = settingsRowLabelFontSize;
+        }
+        if (resValueText != null) resValueText.fontSize = settingsValueFontSize;
+        if (fpsValueText != null) fpsValueText.fontSize = settingsValueFontSize;
+        if (screenValueText != null) screenValueText.fontSize = settingsValueFontSize;
+        if (settingsBackBtnText != null) settingsBackBtnText.fontSize = settingsBottomButtonFontSize;
+        if (settingsResetBtnText != null) settingsResetBtnText.fontSize = settingsBottomButtonFontSize;
+
+        if (credHeaderText != null)
+        {
+            credHeaderText.text = creditsHeading;
+            credHeaderText.fontSize = creditsHeaderFontSize;
+        }
+        if (creditsListText != null) creditsListText.fontSize = creditsBodyFontSize;
+        if (credFooterText != null) credFooterText.text = creditsFooterNote;
+    }
+
+    void SetupMenuAudio()
     {
         uiAudioSource = gameObject.AddComponent<AudioSource>();
         uiAudioSource.spatialBlend = 0f;
         softHoverClip = CreateSoftMechanicalTick(190f, 0.022f, 0.08f);
         softClickClip = CreateSoftMechanicalTick(125f, 0.045f, 0.14f);
+
+        menuMusicSource = gameObject.AddComponent<AudioSource>();
+        menuMusicSource.spatialBlend = 0f;
+        menuMusicSource.loop = true;
+        menuMusicSource.playOnAwake = false;
+
+        if (mainMenuMusicClip != null)
+        {
+            menuMusicSource.clip = mainMenuMusicClip;
+            menuMusicSource.volume = mainMenuMusicVolume;
+            menuMusicSource.Play();
+        }
     }
 
     void SetupLiveMenuCamera()
@@ -272,6 +444,10 @@ public class MainMenuManager : MonoBehaviour
             return;
         }
 
+        int nameSize = Mathf.RoundToInt(creditsBodyFontSize * 1.18f);
+        int roleSize = Mathf.RoundToInt(creditsBodyFontSize * 0.78f);
+        int dutySize = Mathf.RoundToInt(creditsBodyFontSize * 0.85f);
+
         System.Text.StringBuilder sb = new System.Text.StringBuilder();
         for (int i = 0; i < developerCredits.Count; i++)
         {
@@ -280,16 +456,16 @@ public class MainMenuManager : MonoBehaviour
             string role = string.IsNullOrWhiteSpace(entry.roleOrResponsibility) ? "" : entry.roleOrResponsibility.Trim();
             string duties = string.IsNullOrWhiteSpace(entry.whatTheyDid) ? "" : entry.whatTheyDid.Trim();
 
-            sb.Append($"<size=26><color=#FFD93B>{devName.ToUpper()}</color></size>");
+            sb.Append($"<size={nameSize}><color=#FFD93B>{devName.ToUpper()}</color></size>");
             if (!string.IsNullOrEmpty(role))
             {
-                sb.Append($"  <size=17><color=#B8C4CC>— {role}</color></size>");
+                sb.Append($"  <size={roleSize}><color=#B8C4CC>— {role}</color></size>");
             }
             sb.Append("\n");
 
             if (!string.IsNullOrEmpty(duties))
             {
-                sb.Append($"<size=18><color=#F0F0F0>{duties}</color></size>\n");
+                sb.Append($"<size={dutySize}><color=#F0F0F0>{duties}</color></size>\n");
             }
 
             if (i < developerCredits.Count - 1)
@@ -334,6 +510,12 @@ public class MainMenuManager : MonoBehaviour
         PlayClickSound();
         IsInMainMenu = false;
 
+        if (menuMusicSource != null && menuMusicSource.isPlaying)
+        {
+            if (musicFadeRoutine != null) StopCoroutine(musicFadeRoutine);
+            musicFadeRoutine = StartCoroutine(FadeOutAndStopMusic(musicFadeOutDuration));
+        }
+
         menuRoot.SetActive(false);
         if (menuCamera != null) menuCamera.gameObject.SetActive(false);
         if (playerCamera != null) playerCamera.enabled = true;
@@ -355,6 +537,24 @@ public class MainMenuManager : MonoBehaviour
         {
             GameSaveManager.Instance.LoadFromSlot(loadSlotIndex);
         }
+    }
+
+    private IEnumerator FadeOutAndStopMusic(float duration)
+    {
+        if (menuMusicSource == null) yield break;
+        float startVol = menuMusicSource.volume;
+        float elapsed = 0f;
+
+        while (elapsed < duration)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            menuMusicSource.volume = Mathf.Lerp(startVol, 0f, elapsed / Mathf.Max(0.01f, duration));
+            yield return null;
+        }
+
+        menuMusicSource.Stop();
+        menuMusicSource.volume = mainMenuMusicVolume;
+        musicFadeRoutine = null;
     }
 
     public void QuitGame()
@@ -389,29 +589,29 @@ public class MainMenuManager : MonoBehaviour
         BuildLeftEdgeGradient(menuRoot.transform);
 
         // ---------------------------------------------------------
-        // 1. TITLE SCREEN (Clean floating title + lower options + CREDITS)
+        // 1. TITLE SCREEN
         // ---------------------------------------------------------
         titleScreenPanel = new GameObject("TitleScreenPanel");
         titleScreenPanel.transform.SetParent(menuRoot.transform, false);
         SetAnchors(titleScreenPanel.AddComponent<RectTransform>(), Vector2.zero, Vector2.one);
 
-        TMP_Text mainLogo = CreateText(titleScreenPanel.transform, "MainLogo", gameMainTitle, 84, TextAlignmentOptions.MidlineLeft, Color.white);
-        mainLogo.fontStyle = FontStyles.Bold;
-        mainLogo.characterSpacing = 6f;
-        AddSoftShadow(mainLogo.gameObject, new Color(0f, 0f, 0f, 0.85f), new Vector2(3f, -3f));
-        SetAnchors(mainLogo.rectTransform, new Vector2(0.055f, 0.68f), new Vector2(0.65f, 0.86f));
+        mainLogoText = CreateText(titleScreenPanel.transform, "MainLogo", gameMainTitle, mainTitleFontSize, TextAlignmentOptions.MidlineLeft, Color.white);
+        mainLogoText.fontStyle = FontStyles.Bold;
+        mainLogoText.characterSpacing = 6f;
+        AddSoftShadow(mainLogoText.gameObject, new Color(0f, 0f, 0f, 0.85f), new Vector2(3f, -3f));
+        SetAnchors(mainLogoText.rectTransform, new Vector2(0.055f, 0.68f), new Vector2(0.65f, 0.86f));
 
-        TMP_Text subLogo = CreateText(titleScreenPanel.transform, "SubLogo", gameSubTitle, 44, TextAlignmentOptions.MidlineLeft, new Color(1f, 0.85f, 0.25f));
-        subLogo.fontStyle = FontStyles.Bold;
-        subLogo.characterSpacing = 10f;
-        AddSoftShadow(subLogo.gameObject, new Color(0f, 0f, 0f, 0.85f), new Vector2(2f, -2f));
-        SetAnchors(subLogo.rectTransform, new Vector2(0.055f, 0.58f), new Vector2(0.65f, 0.69f));
+        subLogoText = CreateText(titleScreenPanel.transform, "SubLogo", gameSubTitle, subTitleFontSize, TextAlignmentOptions.MidlineLeft, new Color(1f, 0.85f, 0.25f));
+        subLogoText.fontStyle = FontStyles.Bold;
+        subLogoText.characterSpacing = 10f;
+        AddSoftShadow(subLogoText.gameObject, new Color(0f, 0f, 0f, 0.85f), new Vector2(2f, -2f));
+        SetAnchors(subLogoText.rectTransform, new Vector2(0.055f, 0.58f), new Vector2(0.65f, 0.69f));
 
-        CreateFloatingActionText(titleScreenPanel.transform, "PLAY", new Vector2(0.055f, 0.30f), new Vector2(0.32f, 0.39f), 34, ShowChapterSelect);
-        CreateFloatingActionText(titleScreenPanel.transform, "LOAD GAME", new Vector2(0.055f, 0.21f), new Vector2(0.36f, 0.29f), 28, ShowLoadAutosavePopup);
-        CreateFloatingActionText(titleScreenPanel.transform, "SETTINGS", new Vector2(0.055f, 0.13f), new Vector2(0.34f, 0.20f), 26, ShowSettings);
-        CreateFloatingActionText(titleScreenPanel.transform, "CREDITS", new Vector2(0.055f, 0.05f), new Vector2(0.34f, 0.12f), 26, ShowCredits);
-        CreateFloatingActionText(titleScreenPanel.transform, "QUIT", new Vector2(0.80f, 0.05f), new Vector2(0.95f, 0.13f), 26, QuitGame, TextAlignmentOptions.Right);
+        playBtnText = CreateFloatingActionText(titleScreenPanel.transform, "PLAY", new Vector2(0.055f, 0.30f), new Vector2(0.32f, 0.39f), playButtonFontSize, ShowChapterSelect);
+        titleLoadBtnText = CreateFloatingActionText(titleScreenPanel.transform, "LOAD GAME", new Vector2(0.055f, 0.21f), new Vector2(0.36f, 0.29f), mainMenuSecondaryButtonFontSize, ShowLoadAutosavePopup);
+        settingsBtnText = CreateFloatingActionText(titleScreenPanel.transform, "SETTINGS", new Vector2(0.055f, 0.13f), new Vector2(0.34f, 0.20f), mainMenuSecondaryButtonFontSize, ShowSettings);
+        creditsBtnText = CreateFloatingActionText(titleScreenPanel.transform, "CREDITS", new Vector2(0.055f, 0.05f), new Vector2(0.34f, 0.12f), mainMenuSecondaryButtonFontSize, ShowCredits);
+        quitBtnText = CreateFloatingActionText(titleScreenPanel.transform, "QUIT", new Vector2(0.80f, 0.05f), new Vector2(0.95f, 0.13f), mainMenuSecondaryButtonFontSize, QuitGame, TextAlignmentOptions.Right);
 
         // ---------------------------------------------------------
         // 2. CHAPTER / NIGHT SCREEN
@@ -420,46 +620,46 @@ public class MainMenuManager : MonoBehaviour
         chapterSelectPanel.transform.SetParent(menuRoot.transform, false);
         SetAnchors(chapterSelectPanel.AddComponent<RectTransform>(), Vector2.zero, Vector2.one);
 
-        TMP_Text chapHeader = CreateText(chapterSelectPanel.transform, "ChapterHeader", chapterTitle, 58, TextAlignmentOptions.TopLeft, Color.white);
-        chapHeader.fontStyle = FontStyles.Bold;
-        chapHeader.characterSpacing = 5f;
-        AddSoftShadow(chapHeader.gameObject, new Color(0f, 0f, 0f, 0.9f), new Vector2(3f, -3f));
-        SetAnchors(chapHeader.rectTransform, new Vector2(0.05f, 0.78f), new Vector2(0.55f, 0.92f));
+        chapHeaderText = CreateText(chapterSelectPanel.transform, "ChapterHeader", chapterTitle, chapterHeaderFontSize, TextAlignmentOptions.TopLeft, Color.white);
+        chapHeaderText.fontStyle = FontStyles.Bold;
+        chapHeaderText.characterSpacing = 5f;
+        AddSoftShadow(chapHeaderText.gameObject, new Color(0f, 0f, 0f, 0.9f), new Vector2(3f, -3f));
+        SetAnchors(chapHeaderText.rectTransform, new Vector2(0.05f, 0.78f), new Vector2(0.55f, 0.92f));
 
-        TMP_Text chapSub = CreateText(chapterSelectPanel.transform, "ChapterSub", chapterSubtitle, 32, TextAlignmentOptions.TopLeft, Color.white);
-        chapSub.fontStyle = FontStyles.Bold;
-        chapSub.characterSpacing = 4f;
-        AddSoftShadow(chapSub.gameObject, new Color(0f, 0f, 0f, 0.9f), new Vector2(2.5f, -2.5f));
-        SetAnchors(chapSub.rectTransform, new Vector2(0.05f, 0.69f), new Vector2(0.55f, 0.78f));
+        chapSubText = CreateText(chapterSelectPanel.transform, "ChapterSub", chapterSubtitle, chapterSubtitleFontSize, TextAlignmentOptions.TopLeft, Color.white);
+        chapSubText.fontStyle = FontStyles.Bold;
+        chapSubText.characterSpacing = 4f;
+        AddSoftShadow(chapSubText.gameObject, new Color(0f, 0f, 0f, 0.9f), new Vector2(2.5f, -2.5f));
+        SetAnchors(chapSubText.rectTransform, new Vector2(0.05f, 0.69f), new Vector2(0.55f, 0.78f));
 
-        TMP_Text chapDesc = CreateText(chapterSelectPanel.transform, "ChapterDesc", chapterDescription, 20, TextAlignmentOptions.TopLeft, new Color(0.94f, 0.94f, 0.94f));
-        AddSoftShadow(chapDesc.gameObject, new Color(0f, 0f, 0f, 0.9f), new Vector2(2f, -2f));
-        SetAnchors(chapDesc.rectTransform, new Vector2(0.05f, 0.44f), new Vector2(0.46f, 0.66f));
+        chapDescText = CreateText(chapterSelectPanel.transform, "ChapterDesc", chapterDescription, chapterDescriptionFontSize, TextAlignmentOptions.TopLeft, new Color(0.94f, 0.94f, 0.94f));
+        AddSoftShadow(chapDescText.gameObject, new Color(0f, 0f, 0f, 0.9f), new Vector2(2f, -2f));
+        SetAnchors(chapDescText.rectTransform, new Vector2(0.05f, 0.44f), new Vector2(0.46f, 0.66f));
 
-        CreateFloatingActionText(
+        newGameBtnText = CreateFloatingActionText(
             chapterSelectPanel.transform,
             "NEW GAME",
-            new Vector2(0.05f, 0.25f),
-            new Vector2(0.36f, 0.35f),
-            36,
+            new Vector2(0.05f, 0.24f),
+            new Vector2(0.36f, 0.33f),
+            newGameButtonFontSize,
             () => StartGameplay(-1)
         );
 
-        CreateFloatingActionText(
+        chapterLoadBtnText = CreateFloatingActionText(
             chapterSelectPanel.transform,
             "LOAD GAME",
-            new Vector2(0.05f, 0.05f),
-            new Vector2(0.32f, 0.13f),
-            26,
+            new Vector2(0.05f, 0.08f),
+            new Vector2(0.36f, 0.16f),
+            loadGameButtonFontSize,
             ShowLoadAutosavePopup
         );
 
-        CreateFloatingActionText(
+        chapterBackBtnText = CreateFloatingActionText(
             chapterSelectPanel.transform,
             "MAIN MENU",
-            new Vector2(0.70f, 0.05f),
-            new Vector2(0.95f, 0.13f),
-            26,
+            new Vector2(0.70f, 0.08f),
+            new Vector2(0.95f, 0.16f),
+            backToMenuButtonFontSize,
             ShowTitleScreen,
             TextAlignmentOptions.Right
         );
@@ -467,28 +667,28 @@ public class MainMenuManager : MonoBehaviour
         chapterSelectPanel.SetActive(false);
 
         // ---------------------------------------------------------
-        // 3. CREDITS OVERLAY (Custom Dev Names & What They Did)
+        // 3. CREDITS OVERLAY
         // ---------------------------------------------------------
         creditsPanel = new GameObject("MainMenuCreditsPanel");
         creditsPanel.transform.SetParent(menuRoot.transform, false);
         creditsPanel.AddComponent<Image>().color = new Color(0.02f, 0.03f, 0.04f, 0.88f);
         SetAnchors(creditsPanel.GetComponent<RectTransform>(), Vector2.zero, Vector2.one);
 
-        TMP_Text credHeader = CreateText(creditsPanel.transform, "CreditsHeader", creditsHeading, 46, TextAlignmentOptions.MidlineLeft, Color.white);
-        credHeader.fontStyle = FontStyles.Bold;
-        credHeader.characterSpacing = 6f;
-        AddSoftShadow(credHeader.gameObject, new Color(0f, 0f, 0f, 0.9f), new Vector2(2.5f, -2.5f));
-        SetAnchors(credHeader.rectTransform, new Vector2(0.08f, 0.80f), new Vector2(0.92f, 0.91f));
+        credHeaderText = CreateText(creditsPanel.transform, "CreditsHeader", creditsHeading, creditsHeaderFontSize, TextAlignmentOptions.MidlineLeft, Color.white);
+        credHeaderText.fontStyle = FontStyles.Bold;
+        credHeaderText.characterSpacing = 6f;
+        AddSoftShadow(credHeaderText.gameObject, new Color(0f, 0f, 0f, 0.9f), new Vector2(2.5f, -2.5f));
+        SetAnchors(credHeaderText.rectTransform, new Vector2(0.08f, 0.80f), new Vector2(0.92f, 0.91f));
 
-        creditsListText = CreateText(creditsPanel.transform, "CreditsBody", "", 22, TextAlignmentOptions.TopLeft, Color.white);
+        creditsListText = CreateText(creditsPanel.transform, "CreditsBody", "", creditsBodyFontSize, TextAlignmentOptions.TopLeft, Color.white);
         AddSoftShadow(creditsListText.gameObject, new Color(0f, 0f, 0f, 0.9f), new Vector2(2f, -2f));
         SetAnchors(creditsListText.rectTransform, new Vector2(0.08f, 0.18f), new Vector2(0.92f, 0.77f));
         RefreshCreditsDisplay();
 
-        TMP_Text credFooter = CreateText(creditsPanel.transform, "CreditsFooter", creditsFooterNote, 18, TextAlignmentOptions.MidlineRight, new Color(1f, 0.85f, 0.25f));
-        credFooter.fontStyle = FontStyles.Bold;
-        credFooter.characterSpacing = 3f;
-        SetAnchors(credFooter.rectTransform, new Vector2(0.45f, 0.05f), new Vector2(0.92f, 0.13f));
+        credFooterText = CreateText(creditsPanel.transform, "CreditsFooter", creditsFooterNote, 18, TextAlignmentOptions.MidlineRight, new Color(1f, 0.85f, 0.25f));
+        credFooterText.fontStyle = FontStyles.Bold;
+        credFooterText.characterSpacing = 3f;
+        SetAnchors(credFooterText.rectTransform, new Vector2(0.45f, 0.05f), new Vector2(0.92f, 0.13f));
 
         CreateFloatingActionText(creditsPanel.transform, "BACK", new Vector2(0.08f, 0.05f), new Vector2(0.28f, 0.13f), 26, ShowTitleScreen);
 
@@ -561,18 +761,24 @@ public class MainMenuManager : MonoBehaviour
         settingsPanel.AddComponent<Image>().color = new Color(0.02f, 0.03f, 0.04f, 0.88f);
         SetAnchors(settingsPanel.GetComponent<RectTransform>(), Vector2.zero, Vector2.one);
 
-        TMP_Text audioTitle = CreateText(settingsPanel.transform, "AudioTitle", "AUDIO", 32, TextAlignmentOptions.MidlineLeft, new Color(1f, 0.85f, 0.25f));
-        audioTitle.fontStyle = FontStyles.Bold;
-        SetAnchors(audioTitle.rectTransform, new Vector2(0.18f, 0.80f), new Vector2(0.82f, 0.88f));
+        settingsRowLabelTexts.Clear();
 
-        musicSlider = CreateSliderRow(settingsPanel.transform, "MUSIC", 0.72f, 0.75f, val => { });
-        soundSlider = CreateSliderRow(settingsPanel.transform, "SOUND", 0.63f, AudioListener.volume, val => AudioListener.volume = val);
+        settingsAudioHeaderText = CreateText(settingsPanel.transform, "AudioTitle", "AUDIO", settingsSectionHeaderFontSize, TextAlignmentOptions.MidlineLeft, new Color(1f, 0.85f, 0.25f));
+        settingsAudioHeaderText.fontStyle = FontStyles.Bold;
+        SetAnchors(settingsAudioHeaderText.rectTransform, new Vector2(0.14f, 0.82f), new Vector2(0.86f, 0.91f));
 
-        TMP_Text dispTitle = CreateText(settingsPanel.transform, "DisplayTitle", "DISPLAY", 32, TextAlignmentOptions.MidlineLeft, new Color(1f, 0.85f, 0.25f));
-        dispTitle.fontStyle = FontStyles.Bold;
-        SetAnchors(dispTitle.rectTransform, new Vector2(0.18f, 0.49f), new Vector2(0.82f, 0.57f));
+        musicSlider = CreateSliderRow(settingsPanel.transform, "MUSIC", 0.74f, mainMenuMusicVolume, val =>
+        {
+            mainMenuMusicVolume = val;
+            if (menuMusicSource != null) menuMusicSource.volume = val;
+        });
+        soundSlider = CreateSliderRow(settingsPanel.transform, "SOUND", 0.64f, AudioListener.volume, val => AudioListener.volume = val);
 
-        resValueText = CreateCycleRow(settingsPanel.transform, "RESOLUTION", 0.41f, "1920x1080", () =>
+        settingsDisplayHeaderText = CreateText(settingsPanel.transform, "DisplayTitle", "DISPLAY", settingsSectionHeaderFontSize, TextAlignmentOptions.MidlineLeft, new Color(1f, 0.85f, 0.25f));
+        settingsDisplayHeaderText.fontStyle = FontStyles.Bold;
+        SetAnchors(settingsDisplayHeaderText.rectTransform, new Vector2(0.14f, 0.51f), new Vector2(0.86f, 0.60f));
+
+        resValueText = CreateCycleRow(settingsPanel.transform, "RESOLUTION", 0.43f, "1920x1080", () =>
         {
             resIndex = (resIndex + 1) % resolutions.Length;
             Vector2Int r = resolutions[resIndex];
@@ -580,7 +786,7 @@ public class MainMenuManager : MonoBehaviour
             Screen.SetResolution(r.x, r.y, isFullscreen);
         });
 
-        fpsValueText = CreateCycleRow(settingsPanel.transform, "FPS", 0.33f, "144", () =>
+        fpsValueText = CreateCycleRow(settingsPanel.transform, "FPS", 0.34f, "144", () =>
         {
             fpsIndex = (fpsIndex + 1) % fpsOptions.Length;
             int fps = fpsOptions[fpsIndex];
@@ -595,7 +801,7 @@ public class MainMenuManager : MonoBehaviour
             Screen.fullScreen = isFullscreen;
         });
 
-        mouseSpeedSlider = CreateSliderRow(settingsPanel.transform, "MOUSE SPEED", 0.17f, 0.5f, val =>
+        mouseSpeedSlider = CreateSliderRow(settingsPanel.transform, "MOUSE SPEED", 0.16f, 0.5f, val =>
         {
             if (playerController != null)
             {
@@ -605,13 +811,15 @@ public class MainMenuManager : MonoBehaviour
             }
         });
 
-        CreateFloatingActionText(settingsPanel.transform, "BACK", new Vector2(0.18f, 0.05f), new Vector2(0.36f, 0.13f), 26, ShowTitleScreen);
-        CreateFloatingActionText(settingsPanel.transform, "RESET", new Vector2(0.64f, 0.05f), new Vector2(0.82f, 0.13f), 26, () =>
+        settingsBackBtnText = CreateFloatingActionText(settingsPanel.transform, "BACK", new Vector2(0.14f, 0.04f), new Vector2(0.36f, 0.12f), settingsBottomButtonFontSize, ShowTitleScreen);
+        settingsResetBtnText = CreateFloatingActionText(settingsPanel.transform, "RESET", new Vector2(0.64f, 0.04f), new Vector2(0.86f, 0.12f), settingsBottomButtonFontSize, () =>
         {
             PlayClickSound();
             AudioListener.volume = 1f;
+            mainMenuMusicVolume = 0.45f;
+            if (menuMusicSource != null) menuMusicSource.volume = mainMenuMusicVolume;
             if (soundSlider != null) soundSlider.value = 1f;
-            if (musicSlider != null) musicSlider.value = 0.75f;
+            if (musicSlider != null) musicSlider.value = mainMenuMusicVolume;
             if (mouseSpeedSlider != null) mouseSpeedSlider.value = 0.5f;
             resIndex = 0; fpsIndex = 1; isFullscreen = true;
             resValueText.text = "1920x1080"; fpsValueText.text = "144"; screenValueText.text = "Fullscreen";
@@ -646,7 +854,7 @@ public class MainMenuManager : MonoBehaviour
         raw.texture = tex;
     }
 
-    void CreateFloatingActionText(
+    TMP_Text CreateFloatingActionText(
         Transform parent,
         string label,
         Vector2 min,
@@ -671,6 +879,8 @@ public class MainMenuManager : MonoBehaviour
 
         PoppyTextHover hover = btnObj.AddComponent<PoppyTextHover>();
         hover.Initialize(txt, PlayHoverSound);
+
+        return txt;
     }
 
     void AddSoftShadow(GameObject target, Color shadowColor, Vector2 distance)
@@ -721,13 +931,14 @@ public class MainMenuManager : MonoBehaviour
 
     Slider CreateSliderRow(Transform parent, string label, float centerY, float initVal, UnityEngine.Events.UnityAction<float> onChanged)
     {
-        TMP_Text lbl = CreateText(parent, label + "_Lbl", label, 18, TextAlignmentOptions.MidlineLeft, Color.white);
+        TMP_Text lbl = CreateText(parent, label + "_Lbl", label, settingsRowLabelFontSize, TextAlignmentOptions.MidlineLeft, Color.white);
         lbl.fontStyle = FontStyles.Bold;
-        SetAnchors(lbl.rectTransform, new Vector2(0.18f, centerY - 0.035f), new Vector2(0.42f, centerY + 0.035f));
+        SetAnchors(lbl.rectTransform, new Vector2(0.14f, centerY - 0.045f), new Vector2(0.46f, centerY + 0.045f));
+        settingsRowLabelTexts.Add(lbl);
 
         GameObject sliderObj = new GameObject(label + "_Slider");
         sliderObj.transform.SetParent(parent, false);
-        SetAnchors(sliderObj.AddComponent<RectTransform>(), new Vector2(0.44f, centerY - 0.025f), new Vector2(0.82f, centerY + 0.025f));
+        SetAnchors(sliderObj.AddComponent<RectTransform>(), new Vector2(0.48f, centerY - 0.03f), new Vector2(0.86f, centerY + 0.03f));
 
         GameObject bg = new GameObject("Bg");
         bg.transform.SetParent(sliderObj.transform, false);
@@ -743,7 +954,7 @@ public class MainMenuManager : MonoBehaviour
         handle.transform.SetParent(area.transform, false);
         Image hImg = handle.AddComponent<Image>();
         hImg.color = new Color(1f, 0.85f, 0.25f);
-        hImg.rectTransform.sizeDelta = new Vector2(14f, 22f);
+        hImg.rectTransform.sizeDelta = new Vector2(16f, 26f);
 
         Slider s = sliderObj.AddComponent<Slider>();
         s.targetGraphic = hImg;
@@ -755,15 +966,16 @@ public class MainMenuManager : MonoBehaviour
 
     TMP_Text CreateCycleRow(Transform parent, string label, float centerY, string initVal, UnityEngine.Events.UnityAction onClick)
     {
-        TMP_Text lbl = CreateText(parent, label + "_Lbl", label, 18, TextAlignmentOptions.MidlineLeft, Color.white);
+        TMP_Text lbl = CreateText(parent, label + "_Lbl", label, settingsRowLabelFontSize, TextAlignmentOptions.MidlineLeft, Color.white);
         lbl.fontStyle = FontStyles.Bold;
-        SetAnchors(lbl.rectTransform, new Vector2(0.18f, centerY - 0.035f), new Vector2(0.42f, centerY + 0.035f));
+        SetAnchors(lbl.rectTransform, new Vector2(0.14f, centerY - 0.045f), new Vector2(0.46f, centerY + 0.045f));
+        settingsRowLabelTexts.Add(lbl);
 
         GameObject rowObj = new GameObject(label + "_Row");
         rowObj.transform.SetParent(parent, false);
-        SetAnchors(rowObj.AddComponent<RectTransform>(), new Vector2(0.44f, centerY - 0.035f), new Vector2(0.82f, centerY + 0.035f));
+        SetAnchors(rowObj.AddComponent<RectTransform>(), new Vector2(0.48f, centerY - 0.045f), new Vector2(0.86f, centerY + 0.045f));
 
-        TMP_Text val = CreateText(rowObj.transform, "Val", "< " + initVal + " >", 18, TextAlignmentOptions.MidlineRight, new Color(1f, 0.85f, 0.25f));
+        TMP_Text val = CreateText(rowObj.transform, "Val", "< " + initVal + " >", settingsValueFontSize, TextAlignmentOptions.MidlineRight, new Color(1f, 0.85f, 0.25f));
         val.fontStyle = FontStyles.Bold;
         SetAnchors(val.rectTransform, Vector2.zero, Vector2.one);
 

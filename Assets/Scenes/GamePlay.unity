@@ -3760,12 +3760,34 @@ MonoBehaviour:
   chapterSubtitle: '''HOME ALONE'''
   chapterDescription: Mom is stuck on the night shift until 6:00 AM. Keep the doors
     shut, finish your tasks, and survive whatever is lurking in the dark.
+  titleFont: {fileID: 11400000, guid: 64e5fe4bfb68eb047be6ed9f79cd4a2d, type: 2}
+  bodyAndButtonFont: {fileID: 11400000, guid: 64e5fe4bfb68eb047be6ed9f79cd4a2d, type: 2}
+  mainTitleFontSize: 90
+  subTitleFontSize: 50
+  playButtonFontSize: 50
+  mainMenuSecondaryButtonFontSize: 50
+  chapterHeaderFontSize: 85
+  chapterSubtitleFontSize: 55
+  chapterDescriptionFontSize: 45
+  newGameButtonFontSize: 50
+  loadGameButtonFontSize: 50
+  backToMenuButtonFontSize: 75
+  settingsSectionHeaderFontSize: 50
+  settingsRowLabelFontSize: 50
+  settingsValueFontSize: 50
+  settingsBottomButtonFontSize: 50
+  creditsHeaderFontSize: 75
+  creditsBodyFontSize: 50
+  mainMenuMusicClip: {fileID: 8300000, guid: 55a0b201eab6ab646a54093a48c7b3b5, type: 3}
+  mainMenuMusicVolume: 0.45
+  musicFadeOutDuration: 0.8
   creditsHeading: CREDITS
   creditsFooterNote: MADE WITH UNITY
   developerCredits:
   - developerName: Phurich Ongmali 6800793
-    roleOrResponsibility: Lead Developer & 3D / Systems
-    whatTheyDid: Gameplay systems, save & menu UI, closet hiding, AI & level layout
+    roleOrResponsibility: Lead Developer & Systems
+    whatTheyDid: Gameplay , Basic blocking , Menu , Script , Task , Pathfinding ,
+      level design , layout
   - developerName: "\u0E0A\u0E37\u0E48\u0E2D,\u0E40\u0E25\u0E02"
     roleOrResponsibility: "\u0E19\u0E48\u0E32\u0E17\u0E35\u0E48"
     whatTheyDid: "\u0E2A\u0E34\u0E48\u0E07\u0E17\u0E35\u0E48\u0E17\u0E33\u0E40\u0E1B\u0E47\u0E19\u0E20\u0E32\u0E29\u0E32\u0E20\u0E32\u0E29\u0E32\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29"
