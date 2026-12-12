@@ -3760,9 +3760,22 @@ MonoBehaviour:
   chapterSubtitle: '''HOME ALONE'''
   chapterDescription: Mom is stuck on the night shift until 6:00 AM. Keep the doors
     shut, finish your tasks, and survive whatever is lurking in the dark.
+  creditsHeading: CREDITS
+  creditsFooterNote: MADE WITH UNITY
+  developerCredits:
+  - developerName: Phurich Ongmali 6800793
+    roleOrResponsibility: Lead Developer & 3D / Systems
+    whatTheyDid: Gameplay systems, save & menu UI, closet hiding, AI & level layout
+  - developerName: "\u0E0A\u0E37\u0E48\u0E2D,\u0E40\u0E25\u0E02"
+    roleOrResponsibility: "\u0E19\u0E48\u0E32\u0E17\u0E35\u0E48"
+    whatTheyDid: "\u0E2A\u0E34\u0E48\u0E07\u0E17\u0E35\u0E48\u0E17\u0E33\u0E40\u0E1B\u0E47\u0E19\u0E20\u0E32\u0E29\u0E32\u0E20\u0E32\u0E29\u0E32\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29"
+  - developerName: "\u0E0A\u0E37\u0E48\u0E2D,\u0E40\u0E25\u0E02"
+    roleOrResponsibility: "\u0E19\u0E48\u0E32\u0E17\u0E35\u0E48"
+    whatTheyDid: "\u0E2A\u0E34\u0E48\u0E07\u0E17\u0E35\u0E48\u0E17\u0E33\u0E40\u0E1B\u0E47\u0E19\u0E20\u0E32\u0E29\u0E32\u0E20\u0E32\u0E29\u0E32\u0E2D\u0E31\u0E07\u0E01\u0E24\u0E29"
   titleCameraView: {fileID: 1986202968}
   chapterCameraView: {fileID: 504371659}
   cameraPanSpeed: 3
+  addAtmosphericMenuLight: 1
 --- !u!114 &745515417
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -10214,7 +10227,7 @@ Transform:
   m_GameObject: {fileID: 1986202967}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 21.8, y: 6.26, z: -8.34}
+  m_LocalPosition: {x: 21.27, y: 4.87, z: -12.4}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
