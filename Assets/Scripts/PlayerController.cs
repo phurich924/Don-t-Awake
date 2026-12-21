@@ -26,10 +26,16 @@ public class PlayerController : MonoBehaviour
     private CharacterController characterController;
     private float verticalVelocity;
     private float cameraPitch;
+    private bool isFrozenForJumpscare = false;
 
     void Awake()
     {
         characterController = GetComponent<CharacterController>();
+
+        isFrozenForJumpscare = false;
+
+        if (characterController != null)
+            characterController.enabled = true;
 
         if (mainCamera == null)
             mainCamera = GetComponentInChildren<Camera>();
@@ -55,7 +61,11 @@ public class PlayerController : MonoBehaviour
 
     void Update()
     {
-        if (MainMenuManager.Instance != null && MainMenuManager.Instance.IsInMainMenu)
+        if (isFrozenForJumpscare)
+            return;
+
+        if (MainMenuManager.Instance != null &&
+            MainMenuManager.Instance.IsInMainMenu)
         {
             UpdateAnimatorSpeed(0f);
             return;
@@ -149,4 +159,26 @@ public class PlayerController : MonoBehaviour
             playerAnimator.SetFloat(speedParameterName, speedValue);
         }
     }
+
+    public void FreezeForJumpscare()
+    {
+        if (isFrozenForJumpscare)
+            return;
+
+        isFrozenForJumpscare = true;
+        verticalVelocity = 0f;
+
+        if (characterController != null)
+            characterController.enabled = false;
+
+        if (playerAnimator != null)
+        {
+            playerAnimator.applyRootMotion = false;
+            playerAnimator.SetFloat(speedParameterName, 0f);
+        }
+
+        Debug.Log("PLAYER FROZEN AT: " + transform.position);
+    }
+
+
 }

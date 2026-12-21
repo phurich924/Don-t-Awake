@@ -21,9 +21,12 @@ public class AnomalyPathFinding : MonoBehaviour
     public float doorOpenWaitTime = 0.65f;
     public float doorCloseDistance = 1.35f;
 
+    [Header("Jumpscare")]
+    public JumpscareController jumpscareController;
+
     [Header("3D Spatial Footstep Audio")]
-    public AudioClip footstepClip;          // Drag your Anomaly footstep sound here
-    public float maxHearingDistance = 18f;  // How far away the player can hear footsteps
+    public AudioClip footstepClip;
+    public float maxHearingDistance = 18f;
     public float patrolStepPitch = 0.95f;
     public float chaseStepPitch = 1.35f;
 
@@ -32,6 +35,7 @@ public class AnomalyPathFinding : MonoBehaviour
     public LayerMask doorLayers;
 
     private Transform playerTransform;
+    private PlayerController playerController;
     private ClosetHiding[] allClosets;
     private AudioSource footstepSource;
     private Vector3 lastFramePosition;
@@ -59,6 +63,7 @@ public class AnomalyPathFinding : MonoBehaviour
     void Start()
     {
         GameObject playerObj = GameObject.FindGameObjectWithTag("Player");
+
         if (playerObj != null)
         {
             playerTransform = playerObj.transform;
@@ -66,10 +71,20 @@ public class AnomalyPathFinding : MonoBehaviour
         else
         {
             PlayerController pc = FindFirstObjectByType<PlayerController>();
-            if (pc != null) playerTransform = pc.transform;
+
+            if (pc != null)
+                playerTransform = pc.transform;
         }
 
-        allClosets = FindObjectsByType<ClosetHiding>(FindObjectsSortMode.None);
+        if (playerTransform != null)
+        {
+            playerController = playerTransform.GetComponent<PlayerController>();
+        }
+
+        allClosets = FindObjectsByType<ClosetHiding>(
+            FindObjectsSortMode.None
+        );
+
         lastFramePosition = transform.position;
 
         Setup3DFootstepAudio();
@@ -78,15 +93,14 @@ public class AnomalyPathFinding : MonoBehaviour
     void Setup3DFootstepAudio()
     {
         footstepSource = GetComponent<AudioSource>();
+
         if (footstepSource == null)
-        {
             footstepSource = gameObject.AddComponent<AudioSource>();
-        }
 
         footstepSource.clip = footstepClip;
         footstepSource.loop = true;
         footstepSource.playOnAwake = false;
-        footstepSource.spatialBlend = 1.0f; // Full 3D directional audio (left/right/distance)
+        footstepSource.spatialBlend = 1.0f;
         footstepSource.rolloffMode = AudioRolloffMode.Linear;
         footstepSource.minDistance = 1.5f;
         footstepSource.maxDistance = maxHearingDistance;
@@ -99,6 +113,7 @@ public class AnomalyPathFinding : MonoBehaviour
         {
             if (footstepSource != null && footstepSource.isPlaying)
                 footstepSource.Stop();
+
             return;
         }
 
@@ -110,17 +125,42 @@ public class AnomalyPathFinding : MonoBehaviour
         }
 
         bool playerHidden = IsPlayerInAnyCloset();
-        float distToPlayer = Vector3.Distance(transform.position, playerTransform.position);
-        bool isChasing = !playerHidden && distToPlayer <= detectionRange && CanSeePlayer();
+
+        float distToPlayer = Vector3.Distance(
+            transform.position,
+            playerTransform.position
+        );
+
+        bool isChasing = !playerHidden &&
+                         distToPlayer <= detectionRange &&
+                         CanSeePlayer();
 
         if (isChasing)
         {
-            MoveTowardWithObstacleCheck(playerTransform.position, chaseSpeed);
-            RecordBreadcrumb();
-
+            // ตรวจระยะก่อนเคลื่อนที่
             if (distToPlayer <= catchRange)
             {
                 CatchPlayer();
+                return;
+            }
+
+            MoveTowardWithObstacleCheck(
+                playerTransform.position,
+                chaseSpeed
+            );
+
+            RecordBreadcrumb();
+
+            // ตรวจระยะอีกครั้งหลังเคลื่อนที่
+            float newDistance = Vector3.Distance(
+                transform.position,
+                playerTransform.position
+            );
+
+            if (newDistance <= catchRange)
+            {
+                CatchPlayer();
+                return;
             }
         }
         else if (breadcrumbTrail.Count > 0)
@@ -134,9 +174,13 @@ public class AnomalyPathFinding : MonoBehaviour
 
         UpdateAndCloseExitedDoors(isChasing);
 
-        // Check actual movement speed this frame so footsteps stop when standing still
-        float movedDistance = Vector3.Distance(transform.position, lastFramePosition);
+        float movedDistance = Vector3.Distance(
+            transform.position,
+            lastFramePosition
+        );
+
         bool isMoving = movedDistance > 0.001f;
+
         lastFramePosition = transform.position;
 
         UpdateFootstepAudio(isMoving, isChasing);
@@ -144,7 +188,8 @@ public class AnomalyPathFinding : MonoBehaviour
 
     void UpdateFootstepAudio(bool isMoving, bool isChasing)
     {
-        if (footstepSource == null || footstepClip == null) return;
+        if (footstepSource == null || footstepClip == null)
+            return;
 
         if (isMoving)
         {
@@ -153,19 +198,16 @@ public class AnomalyPathFinding : MonoBehaviour
                 isChasing ? chaseStepPitch : patrolStepPitch,
                 Time.deltaTime * 8f
             );
+
             footstepSource.volume = isChasing ? 1.0f : 0.75f;
 
             if (!footstepSource.isPlaying)
-            {
                 footstepSource.Play();
-            }
         }
         else
         {
             if (footstepSource.isPlaying)
-            {
                 footstepSource.Pause();
-            }
         }
     }
 
@@ -173,30 +215,56 @@ public class AnomalyPathFinding : MonoBehaviour
     {
         Vector3 eyePos = transform.position + Vector3.up * 1.2f;
         Vector3 targetPos = playerTransform.position + Vector3.up * 1.0f;
+
         Vector3 dir = targetPos - eyePos;
+
         LayerMask sightBlockers = wallLayers | doorLayers;
 
-        if (Physics.Raycast(eyePos, dir.normalized, out RaycastHit hit, dir.magnitude, sightBlockers, QueryTriggerInteraction.Ignore))
+        if (Physics.Raycast(
+            eyePos,
+            dir.normalized,
+            out RaycastHit hit,
+            dir.magnitude,
+            sightBlockers,
+            QueryTriggerInteraction.Ignore))
         {
             if (((1 << hit.collider.gameObject.layer) & doorLayers) != 0)
             {
-                DoorController door = hit.collider.GetComponentInParent<DoorController>();
-                if (door != null) return door.isOpen;
+                DoorController door =
+                    hit.collider.GetComponentInParent<DoorController>();
+
+                if (door != null)
+                    return door.isOpen;
+
                 return !hit.collider.enabled;
             }
 
             if (((1 << hit.collider.gameObject.layer) & wallLayers) != 0)
                 return false;
         }
+
         return true;
     }
 
     void TryOpenDoorInFront(Vector3 origin, Vector3 dir)
     {
-        if (Physics.SphereCast(origin, 0.55f, dir, out RaycastHit hit, doorDetectRange, doorLayers, QueryTriggerInteraction.Ignore) ||
-            Physics.SphereCast(origin, 0.55f, transform.forward, out hit, doorDetectRange, doorLayers, QueryTriggerInteraction.Ignore))
+        if (Physics.SphereCast(
+            origin, 0.55f, dir,
+            out RaycastHit hit,
+            doorDetectRange,
+            doorLayers,
+            QueryTriggerInteraction.Ignore) ||
+
+            Physics.SphereCast(
+                origin, 0.55f, transform.forward,
+                out hit,
+                doorDetectRange,
+                doorLayers,
+                QueryTriggerInteraction.Ignore))
         {
-            DoorController door = hit.collider.GetComponentInParent<DoorController>();
+            DoorController door =
+                hit.collider.GetComponentInParent<DoorController>();
+
             if (door != null && !door.isOpen)
             {
                 door.isOpen = true;
@@ -217,11 +285,13 @@ public class AnomalyPathFinding : MonoBehaviour
 
     void UpdateAndCloseExitedDoors(bool isChasing)
     {
-        if (trackedDoors.Count == 0) return;
+        if (trackedDoors.Count == 0)
+            return;
 
         for (int i = trackedDoors.Count - 1; i >= 0; i--)
         {
             TrackedDoor tracked = trackedDoors[i];
+
             if (tracked.door == null)
             {
                 trackedDoors.RemoveAt(i);
@@ -231,12 +301,15 @@ public class AnomalyPathFinding : MonoBehaviour
             tracked.openTimer += Time.deltaTime;
 
             Vector3 hingePos = tracked.door.transform.position;
+
             float flatDist = Vector2.Distance(
                 new Vector2(transform.position.x, transform.position.z),
                 new Vector2(hingePos.x, hingePos.z)
             );
 
-            if (tracked.openTimer > 2.2f && !isChasing && flatDist >= doorCloseDistance)
+            if (tracked.openTimer > 2.2f &&
+                !isChasing &&
+                flatDist >= doorCloseDistance)
             {
                 tracked.door.isOpen = false;
                 trackedDoors.RemoveAt(i);
@@ -244,41 +317,75 @@ public class AnomalyPathFinding : MonoBehaviour
         }
     }
 
-    bool IsBlockedByWallOrClosedDoor(Vector3 origin, Vector3 dir, float distance)
+    bool IsBlockedByWallOrClosedDoor(
+        Vector3 origin,
+        Vector3 dir,
+        float distance)
     {
         LayerMask checkMask = wallLayers | doorLayers;
-        if (Physics.SphereCast(origin, obstacleCheckRadius, dir, out RaycastHit hit, distance, checkMask, QueryTriggerInteraction.Ignore))
+
+        if (Physics.SphereCast(
+            origin,
+            obstacleCheckRadius,
+            dir,
+            out RaycastHit hit,
+            distance,
+            checkMask,
+            QueryTriggerInteraction.Ignore))
         {
             if (((1 << hit.collider.gameObject.layer) & doorLayers) != 0)
             {
-                DoorController door = hit.collider.GetComponentInParent<DoorController>();
-                if (door != null) return !door.isOpen;
+                DoorController door =
+                    hit.collider.GetComponentInParent<DoorController>();
+
+                if (door != null)
+                    return !door.isOpen;
+
                 return hit.collider.enabled;
             }
+
             return true;
         }
+
         return false;
     }
 
     void MoveTowardWithObstacleCheck(Vector3 targetPos, float speed)
     {
-        Vector3 toTarget = new Vector3(targetPos.x - transform.position.x, 0f, targetPos.z - transform.position.z);
-        if (toTarget.sqrMagnitude <= 0.001f) return;
+        Vector3 toTarget = new Vector3(
+            targetPos.x - transform.position.x,
+            0f,
+            targetPos.z - transform.position.z
+        );
+
+        if (toTarget.sqrMagnitude <= 0.001f)
+            return;
 
         Vector3 desiredDir = toTarget.normalized;
+
         Vector3 castOrigin = transform.position + Vector3.up * 0.9f;
 
         TryOpenDoorInFront(castOrigin, desiredDir);
-        if (doorWaitTimer > 0f) return;
+
+        if (doorWaitTimer > 0f)
+            return;
 
         Vector3 moveDir = GetBestMoveDirection(desiredDir);
 
         Quaternion targetRot = Quaternion.LookRotation(moveDir);
-        transform.rotation = Quaternion.Slerp(transform.rotation, targetRot, Time.deltaTime * turnSpeed);
+
+        transform.rotation = Quaternion.Slerp(
+            transform.rotation,
+            targetRot,
+            Time.deltaTime * turnSpeed
+        );
 
         Vector3 step = moveDir * speed * Time.deltaTime;
 
-        if (!IsBlockedByWallOrClosedDoor(castOrigin, moveDir, step.magnitude + 0.08f))
+        if (!IsBlockedByWallOrClosedDoor(
+            castOrigin,
+            moveDir,
+            step.magnitude + 0.08f))
         {
             transform.position += step;
         }
@@ -292,7 +399,8 @@ public class AnomalyPathFinding : MonoBehaviour
     {
         Vector3 origin = transform.position + Vector3.up * 0.9f;
 
-        if (!IsBlockedByWallOrClosedDoor(origin, desiredDir, obstacleCheckDistance))
+        if (!IsBlockedByWallOrClosedDoor(
+            origin, desiredDir, obstacleCheckDistance))
         {
             avoidLockTimer = 0f;
             return desiredDir;
@@ -301,7 +409,11 @@ public class AnomalyPathFinding : MonoBehaviour
         if (avoidLockTimer > 0f && lockedAvoidDir != Vector3.zero)
         {
             avoidLockTimer -= Time.deltaTime;
-            if (!IsBlockedByWallOrClosedDoor(origin, lockedAvoidDir, obstacleCheckDistance * 0.85f))
+
+            if (!IsBlockedByWallOrClosedDoor(
+                origin,
+                lockedAvoidDir,
+                obstacleCheckDistance * 0.85f))
             {
                 return lockedAvoidDir;
             }
@@ -312,11 +424,18 @@ public class AnomalyPathFinding : MonoBehaviour
 
         for (int angle = -160; angle <= 180; angle += 20)
         {
-            Vector3 candidate = (Quaternion.Euler(0f, angle, 0f) * desiredDir).normalized;
-            if (!IsBlockedByWallOrClosedDoor(origin, candidate, obstacleCheckDistance))
+            Vector3 candidate = (
+                Quaternion.Euler(0f, angle, 0f) * desiredDir
+            ).normalized;
+
+            if (!IsBlockedByWallOrClosedDoor(
+                origin, candidate, obstacleCheckDistance))
             {
                 float alignScore = Vector3.Dot(candidate, desiredDir);
-                float forwardBias = Vector3.Dot(candidate, transform.forward) * 0.2f;
+                float forwardBias = Vector3.Dot(
+                    candidate, transform.forward
+                ) * 0.2f;
+
                 float totalScore = alignScore + forwardBias;
 
                 if (totalScore > bestScore)
@@ -340,10 +459,15 @@ public class AnomalyPathFinding : MonoBehaviour
     void RecordBreadcrumb()
     {
         breadcrumbTimer += Time.deltaTime;
+
         if (breadcrumbTimer >= 0.6f)
         {
             breadcrumbTimer = 0f;
-            if (breadcrumbTrail.Count == 0 || Vector3.Distance(breadcrumbTrail.Peek(), transform.position) > 1.2f)
+
+            if (breadcrumbTrail.Count == 0 ||
+                Vector3.Distance(
+                    breadcrumbTrail.Peek(),
+                    transform.position) > 1.2f)
             {
                 breadcrumbTrail.Push(transform.position);
             }
@@ -353,6 +477,7 @@ public class AnomalyPathFinding : MonoBehaviour
     void ReturnAlongBreadcrumbs()
     {
         Vector3 backTarget = breadcrumbTrail.Peek();
+
         MoveTowardWithObstacleCheck(backTarget, patrolSpeed);
 
         float flatDist = Vector2.Distance(
@@ -361,20 +486,29 @@ public class AnomalyPathFinding : MonoBehaviour
         );
 
         if (flatDist <= 0.6f)
-        {
             breadcrumbTrail.Pop();
-        }
     }
 
     void Patrol()
     {
-        if (waypoints == null || waypoints.Length == 0) return;
+        if (waypoints == null || waypoints.Length == 0)
+            return;
 
-        currentWaypointIndex = Mathf.Clamp(currentWaypointIndex, 0, waypoints.Length - 1);
+        currentWaypointIndex = Mathf.Clamp(
+            currentWaypointIndex,
+            0,
+            waypoints.Length - 1
+        );
+
         Transform targetPoint = waypoints[currentWaypointIndex];
-        if (targetPoint == null) return;
 
-        MoveTowardWithObstacleCheck(targetPoint.position, patrolSpeed);
+        if (targetPoint == null)
+            return;
+
+        MoveTowardWithObstacleCheck(
+            targetPoint.position,
+            patrolSpeed
+        );
 
         float flatDist = Vector2.Distance(
             new Vector2(transform.position.x, transform.position.z),
@@ -384,6 +518,7 @@ public class AnomalyPathFinding : MonoBehaviour
         if (flatDist <= 0.45f)
         {
             waitTimer += Time.deltaTime;
+
             if (waitTimer >= waitAtPointTime)
             {
                 waitTimer = 0f;
@@ -394,16 +529,13 @@ public class AnomalyPathFinding : MonoBehaviour
 
     void AdvancePingPongWaypoint()
     {
-        if (waypoints.Length <= 1) return;
+        if (waypoints.Length <= 1)
+            return;
 
         if (currentWaypointIndex >= waypoints.Length - 1)
-        {
             patrolDirection = -1;
-        }
         else if (currentWaypointIndex <= 0)
-        {
             patrolDirection = 1;
-        }
 
         currentWaypointIndex += patrolDirection;
     }
@@ -411,24 +543,53 @@ public class AnomalyPathFinding : MonoBehaviour
     bool IsPlayerInAnyCloset()
     {
         if (allClosets == null || allClosets.Length == 0)
-            allClosets = FindObjectsByType<ClosetHiding>(FindObjectsSortMode.None);
+        {
+            allClosets = FindObjectsByType<ClosetHiding>(
+                FindObjectsSortMode.None
+            );
+        }
 
         foreach (ClosetHiding closet in allClosets)
         {
             if (closet != null && closet.IsPlayerInside)
-            {
                 return true;
-            }
         }
+
         return false;
     }
 
     void CatchPlayer()
     {
+        if (hasCaughtPlayer)
+            return;
+
         hasCaughtPlayer = true;
-        if (NightClockManager.Instance != null)
+
+        if (footstepSource != null)
+            footstepSource.Stop();
+
+        // หยุดการควบคุมผู้เล่น
+        if (playerController != null)
+            playerController.enabled = false;
+
+        // หยุด Rigidbody ผู้เล่น
+        Rigidbody playerRb = playerTransform.GetComponent<Rigidbody>();
+
+        if (playerRb != null)
         {
-            NightClockManager.Instance.TriggerGameOver();
+            playerRb.linearVelocity = Vector3.zero;
+            playerRb.angularVelocity = Vector3.zero;
+            playerRb.isKinematic = true;
+        }
+
+        // เริ่ม Jumpscare ทันที
+        if (jumpscareController != null)
+        {
+            jumpscareController.StartJumpscare();
+        }
+        else
+        {
+            Debug.LogError("ไม่ได้กำหนด JumpscareController");
         }
     }
 }
