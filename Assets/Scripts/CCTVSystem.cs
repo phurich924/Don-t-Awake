@@ -1,4 +1,3 @@
-
 using UnityEngine;
 
 public class CCTVSystem : MonoBehaviour
@@ -13,27 +12,36 @@ public class CCTVSystem : MonoBehaviour
     [Header("Player Settings")]
     public Transform player;
     public MonoBehaviour playerMovement;
-
     public float interactDistance = 2.5f;
 
-    private bool isViewing = false;
-    private bool isNearNotebook = false;
-    private int currentCamera = 0;
+    [Header("Controls")]
+    public KeyCode interactKey = KeyCode.E;
+
+    private bool isViewing;
+    private bool isNearTerminal;
+    private int currentCamera;
+
+    private GUIStyle promptStyle;
+    private GUIStyle exitHintStyle;
 
     void Start()
     {
-        // ปิดกล้อง CCTV ทั้งหมด
-        foreach (Camera cam in cctvCameras)
+        if (cctvCameras != null)
         {
-            if (cam != null)
-                cam.enabled = false;
+            foreach (Camera cam in cctvCameras)
+            {
+                if (cam != null)
+                    cam.enabled = false;
+            }
         }
 
-        // ปิดไฟ CCTV ทั้งหมด
-        foreach (Light light in cctvLights)
+        if (cctvLights != null)
         {
-            if (light != null)
-                light.enabled = false;
+            foreach (Light light in cctvLights)
+            {
+                if (light != null)
+                    light.enabled = false;
+            }
         }
 
         if (playerCamera != null)
@@ -46,62 +54,76 @@ public class CCTVSystem : MonoBehaviour
         {
             if (player == null) return;
 
-            float distance = Vector3.Distance(
-                player.position,
-                transform.position
-            );
+            float distance = Vector3.Distance(player.position, transform.position);
+            isNearTerminal = distance <= interactDistance;
 
-            isNearNotebook = distance <= interactDistance;
-
-            if (isNearNotebook && Input.GetKeyDown(KeyCode.E))
+            if (isNearTerminal && Input.GetKeyDown(interactKey))
                 OpenCCTV();
 
             return;
         }
 
-        if (Input.GetKeyDown(KeyCode.D))
-            NextCamera();
-
-        if (Input.GetKeyDown(KeyCode.A))
-            PreviousCamera();
-
-        if (Input.GetKeyDown(KeyCode.Escape))
+        if (Input.GetKeyDown(interactKey) || Input.GetKeyDown(KeyCode.Escape))
+        {
             CloseCCTV();
+            return;
+        }
+
+        if (Input.GetKeyDown(KeyCode.D) || Input.GetKeyDown(KeyCode.RightArrow))
+            SwitchCamera(1);
+
+        if (Input.GetKeyDown(KeyCode.A) || Input.GetKeyDown(KeyCode.LeftArrow))
+            SwitchCamera(-1);
     }
 
     void OnGUI()
     {
-        if (isNearNotebook && !isViewing)
+        InitStyles();
+
+        if (!isViewing && isNearTerminal)
         {
-            float width = 440f;
-            float height = 56f;
-
-            Rect rect = new Rect(
-                (Screen.width - width) / 2,
-                Screen.height * 0.38f,
-                width,
-                height
-            );
-
+            Rect rect = new Rect((Screen.width - 440f) / 2f, Screen.height * 0.38f, 440f, 56f);
             GUI.color = new Color(0.2f, 0.2f, 0.2f, 0.9f);
-            GUI.Box(rect, "");
-
+            GUI.Box(rect, GUIContent.none);
             GUI.color = Color.white;
-
-            GUIStyle style = new GUIStyle(GUI.skin.label);
-            style.fontSize = 16;
-            style.alignment = TextAnchor.MiddleCenter;
-            style.normal.textColor = Color.white;
-
-            GUI.Label(rect, "[E] Open Security Cameras", style);
+            GUI.Label(rect, $"[{interactKey}] Open Security Cameras", promptStyle);
+        }
+        else if (isViewing)
+        {
+            Rect hintRect = new Rect((Screen.width - 480f) / 2f, Screen.height - 65f, 480f, 40f);
+            GUI.color = new Color(0.1f, 0.1f, 0.1f, 0.75f);
+            GUI.Box(hintRect, GUIContent.none);
+            GUI.color = Color.white;
+            GUI.Label(hintRect, $"CAM {currentCamera + 1}/{cctvCameras.Length}  |  [A / D] Switch  |  [{interactKey}] Exit", exitHintStyle);
         }
     }
 
-    // เปิดกล้อง
-    void OpenCCTV()
+    void InitStyles()
     {
-        if (cctvCameras == null ||
-            cctvCameras.Length == 0)
+        if (promptStyle == null)
+        {
+            promptStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 16,
+                alignment = TextAnchor.MiddleCenter
+            };
+            promptStyle.normal.textColor = Color.white;
+        }
+
+        if (exitHintStyle == null)
+        {
+            exitHintStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 14,
+                alignment = TextAnchor.MiddleCenter
+            };
+            exitHintStyle.normal.textColor = Color.white;
+        }
+    }
+
+    public void OpenCCTV()
+    {
+        if (cctvCameras == null || cctvCameras.Length == 0)
             return;
 
         isViewing = true;
@@ -113,76 +135,15 @@ public class CCTVSystem : MonoBehaviour
         if (playerMovement != null)
             playerMovement.enabled = false;
 
-        EnableCamera(currentCamera);
+        SetCameraActive(currentCamera, true);
 
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
     }
 
-    // เปิดกล้องและไฟของกล้องที่เลือก
-    void EnableCamera(int index)
+    public void CloseCCTV()
     {
-        if (index < 0 || index >= cctvCameras.Length)
-            return;
-
-        if (cctvCameras[index] != null)
-            cctvCameras[index].enabled = true;
-
-        if (cctvLights != null &&
-            index < cctvLights.Length &&
-            cctvLights[index] != null)
-        {
-            cctvLights[index].enabled = true;
-        }
-    }
-
-    // ปิดกล้องและไฟของกล้องที่เลือก
-    void DisableCamera(int index)
-    {
-        if (index < 0 || index >= cctvCameras.Length)
-            return;
-
-        if (cctvCameras[index] != null)
-            cctvCameras[index].enabled = false;
-
-        if (cctvLights != null &&
-            index < cctvLights.Length &&
-            cctvLights[index] != null)
-        {
-            cctvLights[index].enabled = false;
-        }
-    }
-
-    // กล้องถัดไป
-    void NextCamera()
-    {
-        DisableCamera(currentCamera);
-
-        currentCamera++;
-
-        if (currentCamera >= cctvCameras.Length)
-            currentCamera = 0;
-
-        EnableCamera(currentCamera);
-    }
-
-    // กล้องก่อนหน้า
-    void PreviousCamera()
-    {
-        DisableCamera(currentCamera);
-
-        currentCamera--;
-
-        if (currentCamera < 0)
-            currentCamera = cctvCameras.Length - 1;
-
-        EnableCamera(currentCamera);
-    }
-
-    // ออกจากกล้อง
-    void CloseCCTV()
-    {
-        DisableCamera(currentCamera);
+        SetCameraActive(currentCamera, false);
 
         if (playerCamera != null)
             playerCamera.enabled = true;
@@ -191,9 +152,33 @@ public class CCTVSystem : MonoBehaviour
             playerMovement.enabled = true;
 
         isViewing = false;
-        isNearNotebook = false;
+        isNearTerminal = false;
 
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
+    }
+
+    void SwitchCamera(int direction)
+    {
+        if (cctvCameras == null || cctvCameras.Length == 0)
+            return;
+
+        SetCameraActive(currentCamera, false);
+
+        currentCamera = (currentCamera + direction + cctvCameras.Length) % cctvCameras.Length;
+
+        SetCameraActive(currentCamera, true);
+    }
+
+    void SetCameraActive(int index, bool active)
+    {
+        if (cctvCameras == null || index < 0 || index >= cctvCameras.Length)
+            return;
+
+        if (cctvCameras[index] != null)
+            cctvCameras[index].enabled = active;
+
+        if (cctvLights != null && index < cctvLights.Length && cctvLights[index] != null)
+            cctvLights[index].enabled = active;
     }
 }

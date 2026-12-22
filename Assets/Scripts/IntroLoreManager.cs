@@ -1,6 +1,7 @@
 using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.Events;
 using TMPro;
 
 public class IntroLoreManager : MonoBehaviour
@@ -14,6 +15,20 @@ public class IntroLoreManager : MonoBehaviour
     [Header("Phone Vibration Audio")]
     public AudioClip phoneVibrationClip;
     public KeyCode answerPhoneKey = KeyCode.E;
+
+    [Header("Enter Skip to Task 01")]
+    public bool allowEnterSkip = true;
+    public float minSkipDelay = 0.25f;
+    public string skipHintLabel = "[Enter] Skip Story";
+    public UnityEvent onSkipToTask01;
+
+    [Header("Skip Hint Box Layout (Inspector)")]
+    public Vector2 skipHintAnchorMin = new Vector2(0.75f, 0.05f);
+    public Vector2 skipHintAnchorMax = new Vector2(0.98f, 0.12f);
+    public Vector2 skipHintOffsetMin = Vector2.zero;
+    public Vector2 skipHintOffsetMax = Vector2.zero;
+    public float skipHintFontSize = 16f;
+    public bool liveApplySkipHintLayout = true;
 
     [Header("Typewriter Speed")]
     public float charDelay = 0.042f;
@@ -32,10 +47,15 @@ public class IntroLoreManager : MonoBehaviour
 
     private GameObject incomingCallPromptUI;
     private GameObject dialogueRoot;
+    private GameObject skipHintBox;
     private TMP_Text speakerText;
     private TMP_Text bodyText;
     private TMP_Text continueArrowText;
+    private TMP_Text skipHintText;
+
+    private Coroutine introRoutine;
     private bool sequenceStarted = false;
+    private float elapsedSinceStart = 0f;
 
     private struct DialogueLine
     {
@@ -86,7 +106,8 @@ public class IntroLoreManager : MonoBehaviour
         if (!sequenceStarted && (MainMenuManager.Instance == null || !MainMenuManager.Instance.IsInMainMenu))
         {
             sequenceStarted = true;
-            StartCoroutine(PlayIntroSequence());
+            elapsedSinceStart = 0f;
+            introRoutine = StartCoroutine(PlayIntroSequence());
         }
     }
 
@@ -97,19 +118,114 @@ public class IntroLoreManager : MonoBehaviour
             if (MainMenuManager.Instance == null || !MainMenuManager.Instance.IsInMainMenu)
             {
                 sequenceStarted = true;
-                StartCoroutine(PlayIntroSequence());
+                elapsedSinceStart = 0f;
+                introRoutine = StartCoroutine(PlayIntroSequence());
             }
+        }
+    }
+
+    void OnValidate()
+    {
+        ApplySkipHintLayout();
+    }
+
+    void Update()
+    {
+        if (IsCallFinished || !allowEnterSkip)
+        {
+            SetSkipHintVisible(false);
+            return;
+        }
+
+        if (MainMenuManager.Instance != null && MainMenuManager.Instance.IsInMainMenu)
+        {
+            SetSkipHintVisible(false);
+            return;
+        }
+
+        elapsedSinceStart += Time.unscaledDeltaTime;
+
+        if (liveApplySkipHintLayout)
+            ApplySkipHintLayout();
+
+        SetSkipHintVisible(sequenceStarted);
+
+        bool pressedEnter = Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+        if (sequenceStarted && pressedEnter && elapsedSinceStart >= minSkipDelay)
+        {
+            SkipIntroToTask01();
         }
     }
 
     public void SkipIntroForLoadedSave()
     {
-        StopAllCoroutines();
+        StopIntroCoroutines();
         sequenceStarted = true;
         IsCallFinished = true;
+        StopIntroAudioAndUI();
+    }
+
+    public void SkipIntroToTask01()
+    {
+        if (IsCallFinished) return;
+
+        StopIntroCoroutines();
+        sequenceStarted = true;
+        IsCallFinished = true;
+        StopIntroAudioAndUI();
+
+        onSkipToTask01?.Invoke();
+
+        if (GameTaskManager.Instance != null)
+        {
+            GameTaskManager.Instance.BeginTasks();
+        }
+    }
+
+    void StopIntroCoroutines()
+    {
+        if (introRoutine != null)
+        {
+            StopCoroutine(introRoutine);
+            introRoutine = null;
+        }
+        StopAllCoroutines();
+    }
+
+    void StopIntroAudioAndUI()
+    {
         if (phoneLineSource != null) phoneLineSource.Stop();
+        if (voiceSource != null) voiceSource.Stop();
         if (incomingCallPromptUI != null) incomingCallPromptUI.SetActive(false);
         if (dialogueRoot != null) dialogueRoot.SetActive(false);
+        SetSkipHintVisible(false);
+    }
+
+    void ApplySkipHintLayout()
+    {
+        if (skipHintBox != null)
+        {
+            RectTransform rect = skipHintBox.GetComponent<RectTransform>();
+            if (rect != null)
+            {
+                rect.anchorMin = skipHintAnchorMin;
+                rect.anchorMax = skipHintAnchorMax;
+                rect.offsetMin = skipHintOffsetMin;
+                rect.offsetMax = skipHintOffsetMax;
+            }
+        }
+
+        if (skipHintText != null)
+        {
+            skipHintText.text = skipHintLabel;
+            skipHintText.fontSize = skipHintFontSize;
+        }
+    }
+
+    void SetSkipHintVisible(bool visible)
+    {
+        if (skipHintBox != null && skipHintBox.activeSelf != visible)
+            skipHintBox.SetActive(visible);
     }
 
     IEnumerator PlayIntroSequence()
@@ -120,6 +236,8 @@ public class IntroLoreManager : MonoBehaviour
         phoneLineSource.Play();
 
         incomingCallPromptUI.SetActive(true);
+        ApplySkipHintLayout();
+        SetSkipHintVisible(true);
 
         while (!Input.GetKeyDown(answerPhoneKey))
         {
@@ -248,6 +366,7 @@ public class IntroLoreManager : MonoBehaviour
         yield return new WaitForSeconds(0.75f);
 
         dialogueRoot.SetActive(false);
+        SetSkipHintVisible(false);
 
         IsCallFinished = true;
 
@@ -344,6 +463,24 @@ public class IntroLoreManager : MonoBehaviour
         );
         speakerText.fontStyle = FontStyles.Bold;
         StretchFull(speakerText.rectTransform, 10f, 10f, 4f, 4f);
+
+        skipHintBox = CreateBorderedBox(
+            canvas.transform,
+            "SkipStoryHintBox",
+            skipHintAnchorMin,
+            skipHintAnchorMax
+        );
+        skipHintText = CreateTextElement(
+            skipHintBox.transform,
+            "SkipStoryHintText",
+            skipHintLabel,
+            skipHintFontSize,
+            TextAlignmentOptions.Center,
+            new Color(0.92f, 0.92f, 0.92f)
+        );
+        StretchFull(skipHintText.rectTransform, 10f, 10f, 4f, 4f);
+        ApplySkipHintLayout();
+        skipHintBox.SetActive(false);
 
         dialogueRoot.SetActive(false);
     }

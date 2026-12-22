@@ -1,141 +1,98 @@
 using UnityEngine;
 using TMPro;
 
+[DisallowMultipleComponent]
 public class DoorController : MonoBehaviour
 {
-    [Header("Door Hinge & Swing")]
+    [Header("Pivot & Motion")]
+    [Tooltip("Assign the hinge pivot that holds the door mesh & handle. Falls back to this transform.")]
     public Transform doorPivot;
-    public float openAngle = 90f;
+    public Vector3 hingeAxis = Vector3.up;
     public float closedAngle = 0f;
-    public float swingSpeed = 90f;
+    public float openAngle = 90f;
+    public float swingSpeedDegPerSec = 220f;
     public bool isOpen = false;
-    public bool blockWhenClosed = true;
-    public float doorBlockPadding = 0.25f;
+    public bool lockWhenClosed = false;
 
-    [Header("Interaction & Closet Prompt Style")]
+    [Header("Swing-Path Obstruction")]
+    public bool blockCloseWhenPlayerInWay = true;
+    public float swingClearancePadding = 0.35f;
+    public string blockedCloseLabel = "Step out of the way to close";
+    public AudioClip blockedSfx;
+
+    [Header("Interaction")]
     public KeyCode interactKey = KeyCode.E;
     public float interactDistance = 3.5f;
-    public GameObject interactPromptRoot;
-    public TMP_Text interactPromptText;
-    public GameObject closetPromptSource;
-    public string openPromptMessage = "Press [E] to Open Door";
-    public string closePromptMessage = "Press [E] to Close Door";
+    public bool requireCrosshairHit = false;
+    public LayerMask interactableLayers = ~0;
 
-    [Header("Anti-Void & Out-of-Bounds Safety")]
+    [Header("Prompt UI (Closet-Matched)")]
+    public GameObject promptRoot;
+    public TMP_Text promptText;
+    public GameObject closetPromptTemplate;
+    public string openLabel = "[E] Open Door";
+    public string closeLabel = "[E] Close Door";
+    public string lockedLabel = "Locked";
+
+    [Header("Blocked Prompt Size")]
+    public RectTransform blockedSizeTarget;
+    public Vector2 blockedPromptSizeDelta = new Vector2(560f, 90f);
+    public float blockedScaleMultiplier = 1.2f;
+    public float blockedFontSizeMultiplier = 1.15f;
+    public bool useScaleFallbackWhenAnchored = true;
+
+    [Header("Audio (Optional)")]
+    public AudioSource audioSource;
+    public AudioClip openSfx;
+    public AudioClip closeSfx;
+    public AudioClip lockedSfx;
+
+    [Header("Void Safety Net (Optional)")]
     public Transform safeReturnPoint;
-    public float minAllowedY = -10f;
-    public float maxDistanceFromSafePoint = 12f;
+    public float voidYThreshold = -15f;
 
-    private Camera playerCam;
-    private Transform playerTransform;
-    private CharacterController playerCC;
-    private Collider[] doorColliders;
-    private bool isNearDoor;
-    private bool wasShowingPrompt;
+    private Transform _player;
+    private CharacterController _playerCc;
+    private Camera _playerCam;
+    private Collider[] _doorLeafColliders;
+    private Quaternion _closedRot;
+    private Quaternion _openRot;
+    private bool _inRange;
+    private bool _promptVisible;
+    private bool _lastOpenState;
+    private bool _isBlockedByPlayer;
 
-    void Start()
+    private RectTransform _promptRect;
+    private Vector2 _defaultSizeDelta;
+    private Vector3 _defaultLocalScale;
+    private float _defaultFontSize;
+    private bool _capturedPromptDefaults;
+
+    void Awake()
     {
         if (doorPivot == null)
             doorPivot = transform;
 
-        doorColliders = GetComponentsInChildren<Collider>(true);
-        foreach (Collider col in doorColliders)
-        {
-            if (col != null)
-            {
-                col.enabled = true;
-                col.isTrigger = false;
-            }
-        }
+        _doorLeafColliders = doorPivot.GetComponentsInChildren<Collider>(true);
 
-        CachePlayerReferences();
-        SetupClosetStylePromptAtStart();
-
-        if (interactPromptRoot != null)
-            interactPromptRoot.SetActive(false);
-
-        wasShowingPrompt = false;
+        Vector3 axis = hingeAxis.sqrMagnitude > 0.0001f ? hingeAxis.normalized : Vector3.up;
+        _closedRot = Quaternion.AngleAxis(closedAngle, axis);
+        _openRot = Quaternion.AngleAxis(openAngle, axis);
+        doorPivot.localRotation = isOpen ? _openRot : _closedRot;
+        _lastOpenState = isOpen;
     }
 
-    void CachePlayerReferences()
+    void Start()
     {
-        PlayerController pc = FindFirstObjectByType<PlayerController>();
-        if (pc != null)
-        {
-            playerTransform = pc.transform;
-            playerCC = pc.GetComponent<CharacterController>();
-            playerCam = pc.mainCamera != null ? pc.mainCamera : pc.GetComponentInChildren<Camera>();
-        }
-
-        if (playerCam == null && Camera.main != null)
-            playerCam = Camera.main;
-    }
-
-    void SetupClosetStylePromptAtStart()
-    {
-        GameObject sourceObj = closetPromptSource;
-
-        if (sourceObj == null)
-        {
-            ClosetHiding closet = FindFirstObjectByType<ClosetHiding>(FindObjectsInactive.Include);
-            if (closet != null)
-            {
-                foreach (Transform t in closet.GetComponentsInChildren<Transform>(true))
-                {
-                    if (t.name.ToLower().Contains("prompt") || t.name.ToLower().Contains("interact") || t.name.ToLower().Contains("button"))
-                    {
-                        sourceObj = t.gameObject;
-                        break;
-                    }
-                }
-            }
-        }
-
-        if (sourceObj == null)
-        {
-            GameObject uiInteract = GameObject.Find("UI Interact");
-            if (uiInteract != null)
-            {
-                foreach (Transform child in uiInteract.transform)
-                {
-                    if (child.gameObject.activeSelf || child.name.ToLower().Contains("closet") || child.name.ToLower().Contains("prompt"))
-                    {
-                        sourceObj = child.gameObject;
-                        break;
-                    }
-                }
-            }
-        }
-
-        if (interactPromptRoot == null && sourceObj != null)
-        {
-            GameObject cloned = Instantiate(sourceObj, sourceObj.transform.parent);
-            cloned.name = gameObject.name + "_ClosetStylePrompt";
-            cloned.SetActive(false);
-            interactPromptRoot = cloned;
-        }
-
-        if (interactPromptRoot != null && interactPromptText == null)
-        {
-            interactPromptText = interactPromptRoot.GetComponentInChildren<TMP_Text>(true);
-        }
-
-        if (interactPromptRoot == null && interactPromptText != null)
-        {
-            interactPromptRoot = interactPromptText.gameObject;
-        }
-    }
-
-    public void ToggleDoor()
-    {
-        isOpen = !isOpen;
-        RefreshPromptText();
+        ResolvePlayerRefs();
+        InitPrompt();
+        SetPromptVisible(false);
     }
 
     void Update()
     {
-        if (playerTransform == null || playerCC == null)
-            CachePlayerReferences();
+        if (_player == null)
+            ResolvePlayerRefs();
 
         if (MainMenuManager.Instance != null && MainMenuManager.Instance.IsInMainMenu)
         {
@@ -143,159 +100,281 @@ public class DoorController : MonoBehaviour
             return;
         }
 
-        UpdateDoorPrompt();
+        _inRange = EvaluateInteraction();
+        SetPromptVisible(_inRange);
 
-        if (isNearDoor && Input.GetKeyDown(interactKey))
-        {
-            ToggleDoor();
-        }
+        if (_inRange && Input.GetKeyDown(interactKey))
+            Interact();
 
-        if (doorPivot != null)
-        {
-            float targetY = isOpen ? openAngle : closedAngle;
-            Quaternion targetRot = Quaternion.Euler(0f, targetY, 0f);
-            doorPivot.localRotation = Quaternion.RotateTowards(
-                doorPivot.localRotation,
-                targetRot,
-                swingSpeed * Time.deltaTime
-            );
-        }
-
-        if (blockWhenClosed && !isOpen)
-        {
-            PreventWalkingThroughClosedDoor();
-        }
-
-        CheckPlayerOutOfBounds();
+        StepDoorRotation();
+        CheckVoidFallback();
     }
 
-    void PreventWalkingThroughClosedDoor()
+    void StepDoorRotation()
     {
-        if (playerTransform == null || playerCC == null || !playerCC.enabled) return;
-
-        Bounds combinedBounds = new Bounds(transform.position, Vector3.zero);
-        bool hasBounds = false;
-
-        if (doorColliders != null)
+        if (!isOpen && blockCloseWhenPlayerInWay && IsPlayerInDoorPath())
         {
-            foreach (Collider col in doorColliders)
-            {
-                if (col != null && col.enabled && !col.isTrigger)
-                {
-                    if (!hasBounds)
-                    {
-                        combinedBounds = col.bounds;
-                        hasBounds = true;
-                    }
-                    else
-                    {
-                        combinedBounds.Encapsulate(col.bounds);
-                    }
-                }
-            }
+            _isBlockedByPlayer = true;
+            if (_inRange)
+                RefreshPromptText();
+            return;
         }
 
-        if (!hasBounds)
-        {
-            combinedBounds = new Bounds(transform.position, new Vector3(1.5f, 2.5f, 1.5f));
-        }
+        _isBlockedByPlayer = false;
 
-        combinedBounds.Expand(doorBlockPadding);
-
-        Vector3 playerPos = playerTransform.position;
-        if (combinedBounds.Contains(playerPos))
-        {
-            Vector3 closestEdge = combinedBounds.ClosestPoint(playerPos);
-            Vector3 pushDir = playerPos - closestEdge;
-            pushDir.y = 0f;
-
-            if (pushDir.sqrMagnitude < 0.0001f)
-            {
-                pushDir = playerPos - combinedBounds.center;
-                pushDir.y = 0f;
-                if (pushDir.sqrMagnitude < 0.0001f)
-                    pushDir = transform.forward;
-            }
-
-            Vector3 targetPos = new Vector3(closestEdge.x, playerPos.y, closestEdge.z) + pushDir.normalized * (playerCC.radius + 0.1f);
-            Vector3 delta = targetPos - playerPos;
-            delta.y = 0f;
-            playerCC.Move(delta);
-        }
+        Quaternion target = isOpen ? _openRot : _closedRot;
+        doorPivot.localRotation = Quaternion.RotateTowards(
+            doorPivot.localRotation,
+            target,
+            swingSpeedDegPerSec * Time.deltaTime
+        );
     }
 
-    void UpdateDoorPrompt()
+    bool EvaluateInteraction()
     {
-        bool shouldShow = false;
+        if (_player == null)
+            return false;
 
-        if (playerTransform != null)
+        Vector3 checkOrigin = doorPivot != null ? doorPivot.position : transform.position;
+        float dist = Vector3.Distance(_player.position, checkOrigin);
+        if (dist > interactDistance)
+            return false;
+
+        if (!requireCrosshairHit)
+            return true;
+
+        if (_playerCam == null || !_playerCam.isActiveAndEnabled)
+            return false;
+
+        Ray ray = new Ray(_playerCam.transform.position, _playerCam.transform.forward);
+        if (!Physics.Raycast(ray, out RaycastHit hit, interactDistance, interactableLayers, QueryTriggerInteraction.Ignore))
+            return false;
+
+        return hit.transform == transform
+            || hit.transform.IsChildOf(transform)
+            || (doorPivot != null && (hit.transform == doorPivot || hit.transform.IsChildOf(doorPivot)));
+    }
+
+    public void Interact()
+    {
+        if (lockWhenClosed && !isOpen)
         {
-            float distToDoor = Vector3.Distance(playerTransform.position, transform.position);
-            if (distToDoor <= interactDistance)
+            PlayClip(lockedSfx);
+            RefreshPromptText();
+            return;
+        }
+
+        if (isOpen && blockCloseWhenPlayerInWay && IsPlayerInDoorPath())
+        {
+            _isBlockedByPlayer = true;
+            PlayClip(blockedSfx);
+            RefreshPromptText();
+            return;
+        }
+
+        _isBlockedByPlayer = false;
+        SetOpen(!isOpen);
+    }
+
+    public void SetOpen(bool open)
+    {
+        if (_lastOpenState == open)
+            return;
+
+        isOpen = open;
+        _lastOpenState = open;
+        _isBlockedByPlayer = false;
+        PlayClip(isOpen ? openSfx : closeSfx);
+        RefreshPromptText();
+    }
+
+    bool IsPlayerInDoorPath()
+    {
+        if (_player == null)
+            return false;
+
+        Vector3 playerPos = _playerCc != null ? _playerCc.bounds.center : _player.position;
+        float radius = (_playerCc != null ? _playerCc.radius : 0.4f) + swingClearancePadding;
+
+        if (_doorLeafColliders != null)
+        {
+            foreach (Collider col in _doorLeafColliders)
             {
-                shouldShow = true;
+                if (col == null || !col.enabled || col.isTrigger)
+                    continue;
+
+                Vector3 closest = col.ClosestPoint(playerPos);
+                closest.y = playerPos.y;
+                if (Vector3.Distance(closest, playerPos) <= radius)
+                    return true;
             }
         }
 
-        isNearDoor = shouldShow;
-        SetPromptVisible(shouldShow);
+        Vector3 pivotPos = doorPivot != null ? doorPivot.position : transform.position;
+        Vector3 leafCenter = pivotPos + (doorPivot != null ? doorPivot.forward * 1.2f : transform.forward * 1.2f);
+        Vector3 segClosest = ClosestPointOnSegment(pivotPos, leafCenter, playerPos);
+        segClosest.y = playerPos.y;
+
+        return Vector3.Distance(segClosest, playerPos) <= radius + 0.35f;
+    }
+
+    static Vector3 ClosestPointOnSegment(Vector3 a, Vector3 b, Vector3 point)
+    {
+        Vector3 ab = b - a;
+        float lenSq = ab.sqrMagnitude;
+        if (lenSq < 0.0001f)
+            return a;
+
+        float t = Mathf.Clamp01(Vector3.Dot(point - a, ab) / lenSq);
+        return a + ab * t;
+    }
+
+    [ContextMenu("Debug Toggle Door")]
+    void DebugToggleDoor()
+    {
+        _isBlockedByPlayer = false;
+        SetOpen(!isOpen);
+    }
+
+    void ResolvePlayerRefs()
+    {
+        PlayerController pc = FindFirstObjectByType<PlayerController>();
+        if (pc != null)
+        {
+            _player = pc.transform;
+            _playerCc = pc.GetComponent<CharacterController>();
+            _playerCam = pc.mainCamera != null ? pc.mainCamera : pc.GetComponentInChildren<Camera>();
+        }
+
+        if (_playerCam == null)
+            _playerCam = Camera.main;
+    }
+
+    void InitPrompt()
+    {
+        if (promptRoot == null && closetPromptTemplate != null)
+        {
+            GameObject clone = Instantiate(closetPromptTemplate, closetPromptTemplate.transform.parent);
+            clone.name = $"{gameObject.name}_Prompt";
+            clone.SetActive(false);
+            promptRoot = clone;
+        }
+
+        if (promptRoot != null && promptText == null)
+            promptText = promptRoot.GetComponentInChildren<TMP_Text>(true);
+
+        CachePromptDefaults();
+    }
+
+    void CachePromptDefaults()
+    {
+        if (_capturedPromptDefaults)
+            return;
+
+        _promptRect = blockedSizeTarget != null
+            ? blockedSizeTarget
+            : (promptRoot != null ? promptRoot.GetComponent<RectTransform>() : null);
+
+        if (_promptRect != null)
+        {
+            _defaultSizeDelta = _promptRect.sizeDelta;
+            _defaultLocalScale = _promptRect.localScale;
+        }
+
+        if (promptText != null)
+            _defaultFontSize = promptText.fontSize;
+
+        _capturedPromptDefaults = _promptRect != null || promptText != null;
+    }
+
+    void ApplyPromptSizing(bool blocked)
+    {
+        CachePromptDefaults();
+
+        if (_promptRect != null)
+        {
+            bool isStretched = !Mathf.Approximately(_promptRect.anchorMin.x, _promptRect.anchorMax.x)
+                || !Mathf.Approximately(_promptRect.anchorMin.y, _promptRect.anchorMax.y);
+
+            if (isStretched && useScaleFallbackWhenAnchored)
+            {
+                _promptRect.localScale = blocked
+                    ? _defaultLocalScale * blockedScaleMultiplier
+                    : _defaultLocalScale;
+            }
+            else
+            {
+                _promptRect.sizeDelta = blocked ? blockedPromptSizeDelta : _defaultSizeDelta;
+            }
+        }
+
+        if (promptText != null && _defaultFontSize > 0f)
+        {
+            promptText.fontSize = blocked
+                ? _defaultFontSize * blockedFontSizeMultiplier
+                : _defaultFontSize;
+        }
     }
 
     void SetPromptVisible(bool visible)
     {
-        if (interactPromptRoot == null) return;
+        if (promptRoot == null)
+            return;
 
         if (visible)
-        {
             RefreshPromptText();
-            if (!wasShowingPrompt || !interactPromptRoot.activeSelf)
-            {
-                interactPromptRoot.SetActive(true);
-            }
-        }
-        else
-        {
-            if (wasShowingPrompt || interactPromptRoot.activeSelf)
-            {
-                interactPromptRoot.SetActive(false);
-            }
-        }
 
-        wasShowingPrompt = visible;
+        if (_promptVisible != visible || promptRoot.activeSelf != visible)
+        {
+            promptRoot.SetActive(visible);
+            _promptVisible = visible;
+        }
     }
 
     void RefreshPromptText()
     {
-        if (interactPromptText != null)
-        {
-            interactPromptText.text = isOpen ? closePromptMessage : openPromptMessage;
-        }
+        ApplyPromptSizing(_isBlockedByPlayer);
+
+        if (promptText == null)
+            return;
+
+        if (_isBlockedByPlayer)
+            promptText.text = blockedCloseLabel;
+        else if (lockWhenClosed && !isOpen)
+            promptText.text = lockedLabel;
+        else
+            promptText.text = isOpen ? closeLabel : openLabel;
     }
 
-    void CheckPlayerOutOfBounds()
+    void CheckVoidFallback()
     {
-        if (playerTransform == null || safeReturnPoint == null) return;
+        if (_player == null || safeReturnPoint == null)
+            return;
 
-        float dist = Vector3.Distance(playerTransform.position, safeReturnPoint.position);
-        bool outOfBounds = playerTransform.position.y < minAllowedY || dist > maxDistanceFromSafePoint;
+        if (safeReturnPoint.IsChildOf(transform))
+            return;
 
-        if (outOfBounds)
+        if (_player.position.y < voidYThreshold)
         {
-            bool wasEnabled = playerCC != null && playerCC.enabled;
-            if (wasEnabled) playerCC.enabled = false;
+            bool wasEnabled = _playerCc != null && _playerCc.enabled;
+            if (wasEnabled) _playerCc.enabled = false;
 
-            playerTransform.position = safeReturnPoint.position;
+            _player.position = safeReturnPoint.position;
 
-            if (wasEnabled) playerCC.enabled = true;
+            if (wasEnabled) _playerCc.enabled = true;
         }
     }
 
     void OnDisable()
     {
-        if (interactPromptRoot != null)
-        {
-            interactPromptRoot.SetActive(false);
-        }
-        wasShowingPrompt = false;
+        _isBlockedByPlayer = false;
+        ApplyPromptSizing(false);
+        SetPromptVisible(false);
+    }
+
+    void PlayClip(AudioClip clip)
+    {
+        if (audioSource != null && clip != null)
+            audioSource.PlayOneShot(clip);
     }
 }
