@@ -1,4 +1,3 @@
-
 using UnityEngine;
 
 public class JumpscareController : MonoBehaviour
@@ -20,6 +19,9 @@ public class JumpscareController : MonoBehaviour
     [Header("Ghost Animation")]
     public Animator ghostAnimator;
     public string jumpscareTrigger = "Jumpscare";
+
+    [Header("Jumpscare Light")]
+    public Light jumpscareLight;
 
     private bool hasStarted = false;
     private bool gameOverTriggered = false;
@@ -53,6 +55,11 @@ public class JumpscareController : MonoBehaviour
 
         if (jumpscareAudioListener != null)
             jumpscareAudioListener.enabled = false;
+
+        if (jumpscareLight != null)
+        {
+            jumpscareLight.enabled = false;
+        }
     }
 
     public void StartJumpscare()
@@ -83,6 +90,11 @@ public class JumpscareController : MonoBehaviour
 
         if (playerAudioListener != null)
             playerAudioListener.enabled = false;
+
+        if (jumpscareLight != null)
+        {
+            jumpscareLight.enabled = true;
+        }
 
         // เปิดกล้อง Jumpscare
         if (jumpscareCamera != null)
