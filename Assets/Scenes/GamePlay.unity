@@ -7222,7 +7222,7 @@ MonoBehaviour:
   clockText: {fileID: 1471985317}
   startHour: 0
   endHour: 6
-  realSecondsPerHour: 180
+  realSecondsPerHour: 30
   winPanel: {fileID: 1581521262}
   gameOverPanel: {fileID: 618119022}
 --- !u!4 &745515412
@@ -14020,9 +14020,18 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 6e50d0071d2439943bf95e38c6dc7304, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::FlashlightController
+  flashlightLight: {fileID: 0}
+  flashlightMeshRoot: {fileID: 0}
   toggleKey: 102
-  flashlight: {fileID: 1330319491}
   startOn: 0
+  useBattery: 0
+  battery: 100
+  drainPerSecond: 1.2
+  audioSource: {fileID: 0}
+  toggleClip: {fileID: 0}
+  isOn: 0
+  isHiddenInCloset: 0
+  externalLock: 0
 --- !u!1 &1357285482
 GameObject:
   m_ObjectHideFlags: 0

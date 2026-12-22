@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Reflection;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
@@ -44,6 +45,7 @@ public class ClosetHiding : MonoBehaviour
     private Vector3 savedLightLocalPos;
     private Quaternion savedLightLocalRot;
     private bool manualClosetLightOn = false;
+    private bool lightTransformCached = false;
 
     private Collider[] playerColliders;
     private Collider[] closetColliders;
@@ -216,6 +218,7 @@ public class ClosetHiding : MonoBehaviour
             if (Input.GetKeyDown(closetFlashlightKey))
             {
                 manualClosetLightOn = !manualClosetLightOn;
+                SyncFlashlightControllerState(manualClosetLightOn);
                 ApplyClosetFlashlightState(manualClosetLightOn);
             }
 
@@ -251,10 +254,9 @@ public class ClosetHiding : MonoBehaviour
     {
         if (!IsPlayerInside || closetFirstPersonCam == null) return;
 
-        // Enforce light state & aim after other scripts run so nothing overrides it inside the closet
         ApplyClosetFlashlightState(manualClosetLightOn);
 
-        if (primaryLightTransform != null)
+        if (primaryLightTransform != null && manualClosetLightOn)
         {
             primaryLightTransform.position = closetFirstPersonCam.transform.position
                 + closetFirstPersonCam.transform.right * 0.12f
@@ -265,19 +267,70 @@ public class ClosetHiding : MonoBehaviour
 
     void ApplyClosetFlashlightState(bool enabledState)
     {
+        // Always keep light GameObjects active so they can turn back on; toggle Light.enabled cleanly
         foreach (GameObject go in flashlightLightObjects)
         {
-            if (go != null && go.activeSelf != enabledState)
-                go.SetActive(enabledState);
+            if (go != null && !go.activeSelf)
+                go.SetActive(true);
         }
 
         foreach (Light l in flashlightLights)
         {
             if (l != null)
             {
-                if (!l.gameObject.activeSelf && enabledState)
+                if (!l.gameObject.activeSelf)
                     l.gameObject.SetActive(true);
                 l.enabled = enabledState;
+            }
+        }
+    }
+
+    void SyncFlashlightControllerState(bool turnOn)
+    {
+        if (flashlightController == null) return;
+
+        flashlightController.enabled = true;
+        if (!flashlightController.gameObject.activeSelf)
+            flashlightController.gameObject.SetActive(true);
+
+        System.Type t = flashlightController.GetType();
+
+        // Try common method hooks if your FlashlightController has them
+        MethodInfo setClosetHidden = t.GetMethod("SetClosetHidden", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        if (setClosetHidden != null && setClosetHidden.GetParameters().Length == 1)
+        {
+            setClosetHidden.Invoke(flashlightController, new object[] { IsPlayerInside });
+        }
+
+        MethodInfo forceSetState = t.GetMethod("ForceSetState", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        if (forceSetState != null)
+        {
+            ParameterInfo[] p = forceSetState.GetParameters();
+            if (p.Length == 2)
+                forceSetState.Invoke(flashlightController, new object[] { turnOn, false });
+            else if (p.Length == 1)
+                forceSetState.Invoke(flashlightController, new object[] { turnOn });
+        }
+
+        // Sync common bool fields if present
+        string[] stateFields = { "isOn", "flashlightOn", "isFlashlightOn" };
+        foreach (string fieldName in stateFields)
+        {
+            FieldInfo fi = t.GetField(fieldName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (fi != null && fi.FieldType == typeof(bool))
+            {
+                fi.SetValue(flashlightController, turnOn);
+            }
+        }
+
+        string[] lockFields = { "externalLock", "isLocked", "isHiddenInCloset", "blockFlashlight" };
+        foreach (string lockName in lockFields)
+        {
+            FieldInfo fi = t.GetField(lockName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (fi != null && fi.FieldType == typeof(bool))
+            {
+                bool val = lockName == "isHiddenInCloset" ? IsPlayerInside : false;
+                fi.SetValue(flashlightController, val);
             }
         }
     }
@@ -291,7 +344,6 @@ public class ClosetHiding : MonoBehaviour
         if (flashlightLights.Count == 0)
             CacheFlashlightReferences();
 
-        // Check if any flashlight light is currently active
         manualClosetLightOn = false;
         foreach (Light l in flashlightLights)
         {
@@ -361,16 +413,18 @@ public class ClosetHiding : MonoBehaviour
         currentYawOffset = 0f;
         currentPitch = 0f;
 
-        if (primaryLightTransform != null)
+        if (primaryLightTransform != null && !lightTransformCached)
         {
             savedLightParent = primaryLightTransform.parent;
             savedLightLocalPos = primaryLightTransform.localPosition;
             savedLightLocalRot = primaryLightTransform.localRotation;
+            lightTransformCached = true;
         }
 
         if (mainPlayerCamera != null) mainPlayerCamera.enabled = false;
         closetFirstPersonCam.enabled = true;
 
+        SyncFlashlightControllerState(manualClosetLightOn);
         ApplyClosetFlashlightState(manualClosetLightOn);
 
         Cursor.lockState = CursorLockMode.Locked;
@@ -382,11 +436,12 @@ public class ClosetHiding : MonoBehaviour
     {
         IsPlayerInside = false;
 
-        if (primaryLightTransform != null && savedLightParent != null)
+        if (primaryLightTransform != null && lightTransformCached && savedLightParent != null)
         {
             primaryLightTransform.SetParent(savedLightParent, false);
             primaryLightTransform.localPosition = savedLightLocalPos;
             primaryLightTransform.localRotation = savedLightLocalRot;
+            lightTransformCached = false;
         }
 
         if (closetFirstPersonCam != null) closetFirstPersonCam.enabled = false;
@@ -402,9 +457,30 @@ public class ClosetHiding : MonoBehaviour
 
         if (mainPlayerCamera != null) mainPlayerCamera.enabled = true;
 
+        // Restore controller state & re-enable light output cleanly
+        SyncFlashlightControllerState(manualClosetLightOn);
+        ApplyClosetFlashlightState(manualClosetLightOn);
+
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
         SetPrompt("");
+    }
+
+    void OnDisable()
+    {
+        if (IsPlayerInside)
+        {
+            IsPlayerInside = false;
+            if (primaryLightTransform != null && lightTransformCached && savedLightParent != null)
+            {
+                primaryLightTransform.SetParent(savedLightParent, false);
+                primaryLightTransform.localPosition = savedLightLocalPos;
+                primaryLightTransform.localRotation = savedLightLocalRot;
+                lightTransformCached = false;
+            }
+            SyncFlashlightControllerState(manualClosetLightOn);
+            ApplyClosetFlashlightState(manualClosetLightOn);
+        }
     }
 
     void HandleClosetMouseLook()
